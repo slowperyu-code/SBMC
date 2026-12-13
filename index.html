@@ -8,7 +8,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta http-equiv="Content-Security-Policy" content="upgrade-insecure-requests">
     <link rel="canonical" href="https://soundbox.altwaves.co.jp/">
-    <meta name="description" content="Soundbox Engine v8.0 (Rev 0.1): Honest Measurement">
+    <meta name="description" content="Soundbox Engine v8.0 (Rev 0.2): Honest Measurement">
     <title>Soundbox Material Calculator v8 | プロフェッショナル調音設計ツール</title>
     
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
@@ -144,7 +144,7 @@
                 <button class="btn-base btn-estimate" onclick="sendToGoogleForm()">この内容で見積もり依頼</button>
             </div>
         </div>
-        <div class="subtitle">Soundbox Engine v8.0 (Rev 0.1): Honest Measurement</div>
+        <div class="subtitle">Soundbox Engine v8.0 (Rev 0.2): Honest Measurement</div>
         <div class="logic-note">Hybrid Calculation Engine Active</div>
     </div>
 
@@ -311,7 +311,7 @@
             <div id="decayEmpty" class="tab-empty">減衰カーブは、実測モードでインパルス応答を取得した後に表示されます。<br>（設計シミュレーションでは表示されません）</div>
             <canvas id="decayChart" style="display:none;"></canvas>
         </div>
-        <div class="tab-note">EDC: シュレーダー後退積分（ノイズ補正済み）／ETC: インパルス応答の2乗（dB, 5ms平均）。破線は残響時間の算出に使った回帰区間、縦線は切り捨て点です。表示のみで、残響時間の計算には影響しません。</div>
+        <div class="tab-note">EDC: シュレーダー後退積分（ノイズ補正済み）／ETC: インパルス応答の2乗（dB, 5ms平均）。破線は残響時間の算出に使った回帰区間、縦線は切り捨て点です。オーバーオールは18帯域の範囲（約89Hz〜5.6kHz）に帯域制限したカーブで、表示のみです（残響時間は算出しません）。T60は −5〜−65dB の回帰で、規格の T20・T30 とは別の評価区間です。</div>
     </div>
 
     <!-- タブ3: 室モード（B: 1/3オクターブ帯域別モード数 / D: 平面図） -->
@@ -1227,6 +1227,8 @@ window.addEventListener('DOMContentLoaded', init);
 // Web Worker: ブロードバンド解析エンジン（Rev 1.1 / V8.0）
 // 処理フロー: Farina deconv → BPF×18 → SNR → Schroeder → RT計算
 // V8.0: 減衰カーブ表示用に EDC・ETC（時間軸を間引き）・切り捨て点・回帰区間を追加で返す
+// V8.0 Rev 0.2: オーバーオール（約89Hz〜5.6kHzに帯域制限、表示のみ・RTなし）を追加
+//               プロファイルの skipBands を解析対象から除外
 //       RTの計算手順と結果は Rev 1.0 から変更なし。IRは再解析用に保持（1/12・1/24 oct 拡張の準備）
 // ========================================
 const workerCode = `
@@ -1547,8 +1549,36 @@ function buildDecayItem(band, irF, peakIdx, snr, noiseRMS, sch, rtRes, reason) {
     };
 }
 
+// ── V8.0 Rev 0.2: オーバーオール用の帯域制限（4次Butterworth HPF＋LPF、biquad×2ずつ）──
+//   範囲は18帯域の外端: 100Hz帯の下端 10^(2-0.05)≈89.1Hz 〜 5kHz帯の上端 10^(3.7+0.05)≈5623Hz
+function designButterworth4(type, fc, fs) {
+    const Qs = [0.54119610, 1.30656296];
+    const w0 = 2.0 * Math.PI * fc / fs, cosW0 = Math.cos(w0), sinW0 = Math.sin(w0);
+    return Qs.map(Q => {
+        const alpha = sinW0 / (2.0 * Q), a0 = 1.0 + alpha;
+        const b0 = type === 'hp' ? (1.0 + cosW0) / 2.0 : (1.0 - cosW0) / 2.0;
+        const b1 = type === 'hp' ? -(1.0 + cosW0) : (1.0 - cosW0);
+        return { b0: b0 / a0, b1: b1 / a0, b2: b0 / a0, a1: -2.0 * cosW0 / a0, a2: (1.0 - alpha) / a0 };
+    });
+}
+function analyzeOverall(ir, prm) {
+    const fs=_fs;
+    const fLo=Math.pow(10,2-0.05), fHi=Math.pow(10,3.7+0.05);
+    const irF=applyBiquadCascade(ir, designButterworth4('hp',fLo,fs).concat(designButterworth4('lp',fHi,fs)));
+    const {snr,peakIdx,noiseRMS}=calcSNR(irF,-1);
+    const sch=schroederIntegral(irF,snr,peakIdx,noiseRMS);
+    const item=buildDecayItem('overall',irF,peakIdx,snr,noiseRMS,sch,null,sch?null:'EDC算出不可');
+    item.overall=true; item.fLo=Math.round(fLo); item.fHi=Math.round(fHi);
+    return item;
+}
+function skippedDecayItem(band) {
+    return { band, blockMs:((_cfg&&_cfg.decay)?_cfg.decay.blockMs:5)||5, snr:null, valid:false, skipped:true,
+             reason:'測定精度プロファイルで解析対象外', etc:[], edc:[], noiseDb:null, truncMs:null, fit:null, rt:null, method:null, r2:null };
+}
+
 function analysisParams() {
     return {
+        skipBands:(_cfg&&_cfg.analysis&&Array.isArray(_cfg.analysis.skipBands))?_cfg.analysis.skipBands:[],
         minSnr   :(_cfg&&_cfg.analysis)?_cfg.analysis.minSnr:15.0,
         bpfOrder :(_cfg&&_cfg.analysis)?_cfg.analysis.bpfOrder:6,
         bpfMargin:(_cfg&&_cfg.analysis)?_cfg.analysis.bpfMargin:0.05,
@@ -1582,6 +1612,7 @@ function analyzeAll(msg) {
         for (let bi=0;bi<bands.length;bi++) {
             const band=bands[bi];
             self.postMessage({type:'bandProgress',band,index:bi,total:bands.length});
+            if(prm.skipBands.includes(bi)){decayItems[bi]=skippedDecayItem(band);continue;}   // Rev 0.2
             const res=analyzeBand(ir,band,prm);
             decayItems[bi]=res.decay;
             const rtResult=res.rtResult;
@@ -1590,7 +1621,7 @@ function analyzeAll(msg) {
             methodResults[bi]=rtResult.method;
             r2Results[bi]=+rtResult.r2.toFixed(3);
         }
-        const decay={resolution:'1/3',items:decayItems};
+        const decay={resolution:'1/3',items:decayItems,overall:analyzeOverall(ir,prm)};
         self.postMessage({type:'result',thirdResults,methodResults,r2Results,decay});
     } catch(err) {
         self.postMessage({type:'error',message:'analyzeAll失敗: '+err.message});
@@ -1604,8 +1635,8 @@ function reanalyzeDecay(resolution) {
         const prm=analysisParams();
         const bands=bandsForResolution(resolution,prm);
         if(!bands){self.postMessage({type:'decayError',message:'表示分解能 '+resolution+' は未対応です（V8.0は1/3 oct固定）'});return;}
-        const items=bands.map(b=>analyzeBand(_lastIR,b,prm).decay);
-        self.postMessage({type:'decayResult',decay:{resolution,items}});
+        const items=bands.map((b,bi)=>prm.skipBands.includes(bi)?skippedDecayItem(b):analyzeBand(_lastIR,b,prm).decay);
+        self.postMessage({type:'decayResult',decay:{resolution,items,overall:analyzeOverall(_lastIR,prm)}});
     } catch(err) {
         self.postMessage({type:'decayError',message:'reanalyzeDecay失敗: '+err.message});
     }
@@ -1968,7 +1999,7 @@ async function runMeasurementSequence() {
         startBtn.disabled=false; progressEl.style.display='none'; return;
     }
 
-    const configWithSNR={...MEASUREMENT_CONFIG,analysis:{...MEASUREMENT_CONFIG.analysis,minSnr:snrProfile.threshold}};
+    const configWithSNR={...MEASUREMENT_CONFIG,analysis:{...MEASUREMENT_CONFIG.analysis,minSnr:snrProfile.threshold,skipBands:snrProfile.skipBands}};   // Rev 0.2: skipBandsを解析に反映
     measurementWorker.postMessage({type:'INIT',sampleRate:audioContext.sampleRate,config:configWithSNR});
 
     if(audioContext.state==='suspended'){try{await audioContext.resume();}catch(e){}}
@@ -2287,8 +2318,8 @@ function updateChart(rt_before, rt_after, targetRT, dci, fs) {
                                 }
                             }
                             let suffix = '';
-                            if (meth && r2 != null) suffix = ' (' + meth + ', R²=' + r2.toFixed(2) + ')';
-                            else if (meth) suffix = ' (' + meth + ')';
+                            if (meth && r2 != null) suffix = ' (' + methodLabel(meth) + ', R²=' + r2.toFixed(2) + ')';
+                            else if (meth) suffix = ' (' + methodLabel(meth) + ')';
                             return ctx.dataset.label + ': ' + raw.toFixed(2) + 's' + suffix;
                         }
                     }
@@ -2476,6 +2507,9 @@ function drawModePlan() {
 }
 
 // ── 減衰カーブ（測定モード専用）──
+// Rev 0.2: 方式の表記。T60 は規格の T20/T30 と異なる −5〜−65dB の回帰であることを明示
+const METHOD_LABEL = { 'T60': 'T60(−5〜−65dB回帰)', 'T30': 'T30', 'T20': 'T20' };
+function methodLabel(m) { return METHOD_LABEL[m] || m; }
 let _decayOptionsFor = null;
 function renderDecayPanel() {
     const show = currentMode === 'measure' && decayData && Array.isArray(decayData.items);
@@ -2487,15 +2521,22 @@ function renderDecayPanel() {
     if (_decayOptionsFor !== decayData) {
         const prev = sel.value;
         sel.innerHTML = '';
+        if (decayData.overall) {   // Rev 0.2: オーバーオール（表示のみ）
+            const o = document.createElement('option');
+            o.value = 'overall';
+            o.textContent = `オーバーオール（${decayData.overall.fLo}Hz〜${(decayData.overall.fHi / 1000).toFixed(1)}kHz）`;
+            sel.appendChild(o);
+        }
         decayData.items.forEach((it, i) => {
             if (!it) return;
             const o = document.createElement('option');
             o.value = i;
-            o.textContent = it.band + 'Hz' + (it.valid ? '' : '（判定不可）');
+            o.textContent = it.band + 'Hz' + (it.skipped ? '（対象外）' : (it.valid ? '' : '（判定不可）'));
             sel.appendChild(o);
         });
         const i1k = decayData.items.findIndex(it => it && it.band === 1000);
-        sel.value = (prev !== '' && decayData.items[prev]) ? prev : String(i1k >= 0 ? i1k : 0);
+        sel.value = (prev === 'overall' && decayData.overall) ? 'overall'
+                  : ((prev !== '' && decayData.items[prev]) ? prev : String(i1k >= 0 ? i1k : 0));
         document.getElementById('decayResolutionLabel').textContent = '表示分解能: ' + (decayData.resolution || '1/3') + ' oct';
         _decayOptionsFor = decayData;
     }
@@ -2504,21 +2545,25 @@ function renderDecayPanel() {
 
 function renderDecayChart() {
     if (!decayData) return;
-    const it = decayData.items[parseInt(document.getElementById('decayBandSelect').value)];
+    const selVal = document.getElementById('decayBandSelect').value;
+    const it = selVal === 'overall' ? decayData.overall : decayData.items[parseInt(selVal)];
     if (!it) return;
     const bm = it.blockMs, half = bm / 2;
     const pts = arr => arr.map((y, k) => ({ x: k * bm + half, y })).filter(p => p.y !== null);
     const etc = pts(it.etc), edc = pts(it.edc);
-    const xMaxData = it.etc.length * bm;
+    const xMaxData = Math.max(it.etc.length * bm, 300);
     // 表示範囲: 回帰区間の約2倍を基準に、切り捨て点が近ければ含める
-    let xMax = it.fit ? Math.max(300, it.fit.t1Ms * 2.2) : (it.truncMs ? it.truncMs * 1.2 : 2000);
+    // オーバーオールは回帰がないため、有効な帯域の回帰区間の最大値を基準にする
+    const bandFitT1 = Math.max(0, ...decayData.items.filter(x => x && x.fit).map(x => x.fit.t1Ms));
+    let xMax = it.fit ? Math.max(300, it.fit.t1Ms * 2.2)
+             : (bandFitT1 > 0 ? Math.max(300, bandFitT1 * 2.2) : (it.truncMs ? it.truncMs * 1.2 : 2000));
     if (it.truncMs && it.fit && it.truncMs < it.fit.t1Ms * 4) xMax = Math.max(xMax, it.truncMs * 1.1);
     xMax = Math.min(xMaxData, Math.ceil(xMax / 100) * 100);
     const datasets = [
         { label: 'ETC（IR²・5ms平均）', data: etc, borderColor: 'rgba(139,148,158,0.75)', borderWidth: 1, pointRadius: 0, fill: false },
         { label: 'EDC（シュレーダー）', data: edc, borderColor: '#39d353', borderWidth: 2.5, pointRadius: 0, fill: false }
     ];
-    if (it.fit) datasets.push({ label: `回帰 ${it.method}（${it.fit.startDB}〜${it.fit.endDB}dB）`,
+    if (it.fit) datasets.push({ label: `回帰 ${it.method}（${it.fit.startDB}〜${it.fit.endDB}dB）`,   // 凡例は区間つき
         data: [{ x: it.fit.t0Ms, y: it.fit.y0 }, { x: it.fit.t1Ms, y: it.fit.y1 }],
         borderColor: '#f0883e', borderWidth: 2, borderDash: [6, 4], pointRadius: 3, fill: false });
     if (it.noiseDb !== null) datasets.push({ label: 'ノイズフロア（ETC基準）', data: [{ x: 0, y: it.noiseDb }, { x: xMax, y: it.noiseDb }],
@@ -2547,9 +2592,12 @@ function renderDecayChart() {
         }
     });
     const snrTxt = it.snr !== null ? ` / SNR ${it.snr}dB` : '';
-    document.getElementById('decayInfo').textContent = it.valid
-        ? `${it.band}Hz: RT ${it.rt.toFixed(2)}s（${it.method}, R²=${it.r2.toFixed(2)}）${snrTxt}`
-        : `${it.band}Hz: 判定不可（${it.reason}）${snrTxt}`;
+    let info;
+    if (it.overall)      info = `オーバーオール: 表示のみ（残響時間は帯域ごとに算出）${snrTxt}`;
+    else if (it.skipped) info = `${it.band}Hz: ${it.reason}`;
+    else if (it.valid)   info = `${it.band}Hz: RT ${it.rt.toFixed(2)}s（${methodLabel(it.method)}, R²=${it.r2.toFixed(2)}）${snrTxt}`;
+    else                 info = `${it.band}Hz: 判定不可（${it.reason}）${snrTxt}`;
+    document.getElementById('decayInfo').textContent = info;
 }
 </script>
 </body>
