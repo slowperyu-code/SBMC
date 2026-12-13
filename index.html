@@ -8,7 +8,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta http-equiv="Content-Security-Policy" content="upgrade-insecure-requests">
     <link rel="canonical" href="https://soundbox.altwaves.co.jp/">
-    <meta name="description" content="Soundbox Engine v8.0 (Rev 0.2): Honest Measurement">
+    <meta name="description" content="Soundbox Engine v8.0 (Rev 0.3): Honest Measurement">
     <title>Soundbox Material Calculator v8 | プロフェッショナル調音設計ツール</title>
     
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
@@ -144,7 +144,7 @@
                 <button class="btn-base btn-estimate" onclick="sendToGoogleForm()">この内容で見積もり依頼</button>
             </div>
         </div>
-        <div class="subtitle">Soundbox Engine v8.0 (Rev 0.2): Honest Measurement</div>
+        <div class="subtitle">Soundbox Engine v8.0 (Rev 0.3): Honest Measurement</div>
         <div class="logic-note">Hybrid Calculation Engine Active</div>
     </div>
 
@@ -304,6 +304,7 @@
     <div class="tab-pane" id="tab_decay">
         <div class="tab-toolbar" id="decayToolbar" style="display:none;">
             <span>帯域 (1/3 oct):</span><select id="decayBandSelect" onchange="renderDecayChart()"></select>
+            <span>縦軸:</span><select id="decayYMode" onchange="renderDecayChart()"><option value="auto" selected>自動（結果に合わせる）</option><option value="fixed">固定（−100dB）</option></select>
             <span id="decayResolutionLabel">表示分解能: 1/3 oct</span>
             <span id="decayInfo"></span>
         </div>
@@ -2571,6 +2572,17 @@ function renderDecayChart() {
     if (it.truncMs !== null) datasets.push({ label: '切り捨て点', data: [{ x: it.truncMs, y: 5 }, { x: it.truncMs, y: -100 }],
         borderColor: '#bc8cff', borderWidth: 1.5, borderDash: [2, 3], pointRadius: 0, fill: false });
 
+    // Rev 0.3: 縦軸の下端。自動 = 表示範囲内の EDC最小値・ETC下位5%・ノイズフロア(−100dB以上) の最小 −5dB を10dB単位で切り下げ（−100〜−40dB）
+    let yMin = -100;
+    if (document.getElementById('decayYMode').value === 'auto') {
+        const inRange = arr => arr.filter(p => p.x <= xMax).map(p => p.y);
+        const cand = [];
+        const e = inRange(edc); if (e.length) cand.push(Math.min(...e));
+        const t = inRange(etc).sort((a, b) => a - b); if (t.length) cand.push(t[Math.floor(t.length * 0.05)]);
+        if (it.noiseDb !== null && it.noiseDb >= -100) cand.push(it.noiseDb);
+        if (cand.length) yMin = Math.min(-40, Math.max(-100, Math.floor((Math.min(...cand) - 5) / 10) * 10));
+    }
+
     const ctx = document.getElementById('decayChart').getContext('2d');
     if (decayChart) decayChart.destroy();
     decayChart = new Chart(ctx, {
@@ -2581,7 +2593,7 @@ function renderDecayChart() {
             scales: {
                 x: { type: 'linear', min: 0, max: xMax, grid: { color: '#30363d' }, ticks: { color: '#8b949e', font: { size: 10 } },
                      title: { display: true, text: '時間 [ms]（t=0: 帯域IRのピーク）', color: '#8b949e', font: { size: 11 } } },
-                y: { min: -100, max: 5, grid: { color: '#30363d' }, ticks: { color: '#8b949e', font: { size: 10 }, stepSize: 10 },
+                y: { min: yMin, max: 5, grid: { color: '#30363d' }, ticks: { color: '#8b949e', font: { size: 10 }, stepSize: yMin >= -60 ? 5 : 10 },
                      title: { display: true, text: 'レベル [dB]', color: '#8b949e', font: { size: 11, weight: 'bold' } } }
             },
             plugins: {
