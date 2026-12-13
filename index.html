@@ -8,8 +8,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta http-equiv="Content-Security-Policy" content="upgrade-insecure-requests">
     <link rel="canonical" href="https://soundbox.altwaves.co.jp/">
-    <meta name="description" content="Soundbox Engine v7.0 (Rev 1.6): Honest Measurement">
-    <title>Soundbox Material Calculator v7 | プロフェッショナル調音設計ツール</title>
+    <meta name="description" content="Soundbox Engine v8.0 (Rev 0.1): Honest Measurement">
+    <title>Soundbox Material Calculator v8 | プロフェッショナル調音設計ツール</title>
     
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <style>
@@ -52,7 +52,7 @@
         .col-item { padding: 6px 10px; border-radius: 4px; cursor: pointer; margin-bottom: 3px; font-size: 0.7rem; color: var(--text); }
         .col-item:hover { background: var(--border); }
         .col-item.selected { background: var(--accent); color: white; font-weight: bold; }
-        .res-panel { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 20px 0; }
+        .res-panel { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin: 20px 0; }  /* V8: 2×2配置 */
         @media (max-width: 640px) {
             .res-panel { gap: 6px; }
             .res-card { padding: 8px 6px; }
@@ -61,6 +61,21 @@
         .res-card { background: var(--bg); padding: 15px; border-radius: 10px; border: 2px solid var(--border); text-align: center; }
         .res-val { font-size: 1.6rem; font-weight: bold; font-family: "Roboto Mono", monospace; }
         .chart-wrapper { position: relative; height: 320px; margin-top: 10px; border: 1px solid var(--border); border-radius: 8px; padding: 10px; background: rgba(0,0,0,0.2); }
+        /* ── V8: グラフタブ（残響時間｜減衰カーブ｜室モード）── */
+        .tab-bar { display: flex; gap: 4px; margin-top: 10px; border-bottom: 1px solid var(--border); }
+        .tab-btn { padding: 7px 16px; border: 1px solid var(--border); border-bottom: none; background: var(--bg); color: var(--dim); cursor: pointer; border-radius: 6px 6px 0 0; font-size: 0.72rem; font-weight: bold; }
+        .tab-btn.active { background: var(--accent); color: white; border-color: var(--accent); }
+        .tab-pane { display: none; }
+        .tab-pane.active { display: block; }
+        .tab-toolbar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 10px; font-size: 0.68rem; color: var(--dim); }
+        .tab-toolbar select { width: auto; min-width: 120px; height: 28px; line-height: 26px; display: inline-block; }
+        .tab-note { font-size: 0.65rem; color: var(--dim); margin-top: 6px; line-height: 1.5; }
+        .tab-empty { display: flex; align-items: center; justify-content: center; height: 100%; color: var(--dim); font-size: 0.8rem; text-align: center; line-height: 1.7; }
+        .mode-layout { display: grid; grid-template-columns: 1.35fr 1fr; gap: 12px; margin-top: 10px; }
+        .mode-plan-box { border: 1px solid var(--border); border-radius: 8px; padding: 10px; background: rgba(0,0,0,0.2); }
+        .mode-plan-box select { height: 28px; line-height: 26px; display: block; }
+        .mode-plan-box input[type=range] { height: 20px; padding: 0; border: none; background: transparent; }
+        #modePlanCanvas { display: block; margin: 8px auto 0 auto; }
         .footer-note { margin-top: 20px; padding: 18px; background: rgba(56, 139, 253, 0.05); border-radius: 8px; border: 1px solid var(--border); }
         .advice-tag { display: inline-block; padding: 2px 8px; border-radius: 4px; font-weight: bold; margin-bottom: 8px; font-size: 0.7rem; color: #000; }
         #print-only-notice { display: none; margin-top: 30px; padding: 20px; border: 1px solid #ddd; border-radius: 8px; font-size: 0.75rem; line-height: 1.6; color: #333; }
@@ -112,6 +127,8 @@
             .grid-row { border-bottom: 0.5pt solid #eee; padding-bottom: 5px; }
             .res-card { border: 1pt solid black !important; background: white !important; }
             .chart-wrapper { border: 1pt solid #ccc !important; background: white !important; height: 300px !important; }
+            .tab-bar, .tab-toolbar select { display: none !important; }
+            .mode-plan-box { border: 1pt solid #ccc !important; background: white !important; color: black !important; }
             .footer-note { border: 1pt solid #ccc !important; background: #f9f9f9 !important; color: black !important; }
             #print-only-notice { display: block !important; border: none !important; }
         }
@@ -127,7 +144,7 @@
                 <button class="btn-base btn-estimate" onclick="sendToGoogleForm()">この内容で見積もり依頼</button>
             </div>
         </div>
-        <div class="subtitle">Soundbox Engine v7.0 (Rev 1.6): Honest Measurement</div>
+        <div class="subtitle">Soundbox Engine v8.0 (Rev 0.1): Honest Measurement</div>
         <div class="logic-note">Hybrid Calculation Engine Active</div>
     </div>
 
@@ -243,7 +260,7 @@
 
     <div class="res-panel">
         <div class="res-card">
-            <label style="font-size:0.6rem">平均残響時間 (500Hz-1kHz)</label>
+            <label style="font-size:0.6rem">平均残響時間 (全帯域平均)</label>
             <div id="postRT_Avg" class="res-val">-</div>
             <div id="measuredBandInfo" style="font-size:0.58rem; color:var(--dim); margin-top:2px; min-height:0.9em;"></div>
             <div id="targetLabel" style="font-size:0.6rem; color:var(--dim)">目標: -</div>
@@ -256,16 +273,65 @@
             <div id="achievementRate" class="res-val">-</div>
             <div id="healthStatus" style="font-size:0.65rem; font-weight:bold;">-</div>
         </div>
-        <!-- 3枚目カード: 導入面積 + 拡散カバレッジ率 + 有効下限周波数 -->
+        <!-- 3枚目カード: 導入面積 + 拡散カバレッジ率（V8: 有効下限周波数は4枚目へ移設） -->
         <div class="res-card">
             <label style="font-size:0.6rem">導入面積 / 拡散カバレッジ</label>
             <div id="totalPanelArea" class="res-val" style="font-size:1.05rem; line-height:1.2;">-</div>
             <div id="diffusionBalance" style="font-size:0.75rem; font-weight:bold; margin-top:4px;">-</div>
-            <div id="fgDisplay" style="font-size:0.6rem; color:var(--dim); margin-top:5px; border-top:1px solid var(--border); padding-top:4px;">-</div>
+        </div>
+        <!-- 4枚目カード（V8新設）: シュレーダー周波数 f_s（パネル設置前・固定） -->
+        <div class="res-card" id="cardSchroeder">
+            <label style="font-size:0.6rem">有効下限周波数 (シュレーダー周波数 f<sub>s</sub>・設置前)</label>
+            <div id="fsValue" class="res-val">-</div>
+            <div id="fsLabel" style="font-size:0.65rem; font-weight:bold;">-</div>
+            <div id="fsBasis" style="font-size:0.55rem; color:var(--dim); margin-top:3px;">-</div>
         </div>
     </div>
 
-    <div class="chart-wrapper"><canvas id="rtChart"></canvas></div>
+    <div class="tab-bar no-print" id="graphTabs">
+        <button class="tab-btn active" data-tab="rt" onclick="switchGraphTab('rt')">残響時間</button>
+        <button class="tab-btn" data-tab="decay" onclick="switchGraphTab('decay')">減衰カーブ</button>
+        <button class="tab-btn" data-tab="mode" onclick="switchGraphTab('mode')">室モード</button>
+    </div>
+
+    <!-- タブ1: 残響時間（既存グラフ + f_s以下マスク） -->
+    <div class="tab-pane active" id="tab_rt">
+        <div class="chart-wrapper"><canvas id="rtChart"></canvas></div>
+        <div class="tab-note">グレーの範囲は f<sub>s</sub>（パネル設置前）以下の帯域です。室モードが支配的な帯域のため、残響時間の値は不確定として扱ってください。</div>
+    </div>
+
+    <!-- タブ2: 減衰カーブ（測定モード専用 / EDC + ETC） -->
+    <div class="tab-pane" id="tab_decay">
+        <div class="tab-toolbar" id="decayToolbar" style="display:none;">
+            <span>帯域 (1/3 oct):</span><select id="decayBandSelect" onchange="renderDecayChart()"></select>
+            <span id="decayResolutionLabel">表示分解能: 1/3 oct</span>
+            <span id="decayInfo"></span>
+        </div>
+        <div class="chart-wrapper">
+            <div id="decayEmpty" class="tab-empty">減衰カーブは、実測モードでインパルス応答を取得した後に表示されます。<br>（設計シミュレーションでは表示されません）</div>
+            <canvas id="decayChart" style="display:none;"></canvas>
+        </div>
+        <div class="tab-note">EDC: シュレーダー後退積分（ノイズ補正済み）／ETC: インパルス応答の2乗（dB, 5ms平均）。破線は残響時間の算出に使った回帰区間、縦線は切り捨て点です。表示のみで、残響時間の計算には影響しません。</div>
+    </div>
+
+    <!-- タブ3: 室モード（B: 1/3オクターブ帯域別モード数 / D: 平面図） -->
+    <div class="tab-pane" id="tab_mode">
+        <div class="mode-layout">
+            <div class="chart-wrapper" style="margin-top:0;"><canvas id="modeChart"></canvas></div>
+            <div class="mode-plan-box">
+                <label>モード（選択帯域の軸・接線モード）</label>
+                <select id="modeSelect" onchange="onModeSelect()"></select>
+                <div style="display:flex; align-items:center; gap:8px; margin-top:8px;">
+                    <label style="margin:0; white-space:nowrap;">断面の高さ</label>
+                    <input type="range" id="modeHeight" min="0" max="2.6" step="0.05" value="1.2" oninput="onModeHeight()">
+                    <span id="modeHeightVal" style="font-family:'Roboto Mono',monospace; font-size:0.7rem; white-space:nowrap;">1.20m</span>
+                </div>
+                <canvas id="modePlanCanvas" width="340" height="250"></canvas>
+                <div id="modePlanInfo" class="tab-note" style="text-align:center;"></div>
+            </div>
+        </div>
+        <div class="tab-note" id="modeNote">棒グラフをクリックすると、その帯域のモードを平面図に表示します。前提: 直方体・剛壁、音速343m/s。平面図は軸モードと接線モードのみ（斜めモードは棒グラフの本数にのみ含む）。色は音圧の位相（赤=正、青=負、白=節）です。</div>
+    </div>
 
     <div class="footer-note">
         <div id="adviceHeader" class="advice-tag"></div>
@@ -300,8 +366,11 @@ const SOUNDBOX_DB = {
         { id: "hall",      name: "多目的ホール / 体育館 (1.2s)",            t: 1.2  }
     ],
     materials: {
-        "plasterboard":  { name: "石膏ボード + 壁紙",            data: [0.29, 0.10, 0.05, 0.04, 0.07, 0.09] },
+        // V8.0: 住宅・オフィスの一般壁（石膏ボード9〜12mm・空気層約45mm・充填なし）
+        //       出典: 前川ほか『建築・環境音響学』第3版(2011) ※日建連資料経由。旧値 [0.29,0.10,0.05,0.04,0.07,0.09]
+        "plasterboard":  { name: "石膏ボード + 壁紙",            data: [0.26, 0.13, 0.09, 0.05, 0.05, 0.05] },
         "concrete":      { name: "コンクリート打放し",            data: [0.01, 0.01, 0.01, 0.02, 0.02, 0.03] },
+        // glass: 窓ガラス想定で据え置き（V8.0確認）。大板ガラスの間仕切りでは低域吸音が過大になる
         "glass":         { name: "ガラス窓 / 鏡",                data: [0.35, 0.25, 0.18, 0.12, 0.07, 0.04] },
         "carpet":        { name: "タイルカーペット",              data: [0.02, 0.05, 0.10, 0.20, 0.30, 0.40] },
         "wood":          { name: "フローリング / 木板",           data: [0.15, 0.11, 0.10, 0.07, 0.06, 0.07] },
@@ -412,6 +481,102 @@ const DIFFUSION_CATS = ['DIFFUSION', 'HYBRID'];
 
 const FREQS = [125, 250, 500, 1000, 2000, 4000];
 let chart;
+let decayChart = null;
+let modeChart  = null;
+let activeGraphTab = 'rt';
+let lastRoom = { w: 4.0, d: 6.0, h: 2.6, V: 62.4, fs: null };
+let modeView = { bands: [], selectedN: null, selectedKey: null, range: null };
+let decayData = null;   // Workerから受け取った減衰カーブ（測定モード）
+// ========================================
+// V8.0: 室音響の純関数（画面に依存しない）
+//   - シュレーダー周波数 / 1/3オクターブ帯域定義 / 室モード列挙・集計 / モード音圧分布
+// ========================================
+const ROOM_ACOUSTICS = {
+    c: 343,                 // 音速 [m/s]（20°C相当・固定）
+    bandStepPerOctave: 3,   // 帯域分解能（1/3オクターブ）。将来 12 / 24 に拡張する場合の引数
+    modeBandMinN: 10,       // 室モード表示の最低帯域（10Hz帯）
+    modeBandMaxN: 27,       // 室モード表示の上限帯域（500Hz帯、上端 約562Hz）
+    planModeTypes: ['axial', 'tangential']   // 平面図(D)の対象。斜めを加える場合は 'oblique' を追加
+};
+
+// f_s = 2000 × √(T / V)  [Hz]
+function calcSchroederFrequency(T, V) {
+    return (T > 0 && V > 0) ? 2000 * Math.sqrt(T / V) : null;
+}
+
+// 1/3オクターブ帯域（隙間のない定義）: 中心 fc = 10^(n/10)、端 = fc × 10^(±1/20)
+// 将来の 1/12・1/24 は step を変えて同じ式（10^(n/(10·step/3))）で拡張する
+function thirdOctaveBand(n) {
+    const fc = Math.pow(10, n / 10);
+    return { n, fc, lo: fc * Math.pow(10, -1 / 20), hi: fc * Math.pow(10, 1 / 20), label: nominalThirdOctaveLabel(n) };
+}
+function thirdOctaveIndexOf(f) { return Math.round(10 * Math.log10(f)); }
+function nominalThirdOctaveLabel(n) {
+    const NOMINAL = [10, 12.5, 16, 20, 25, 31.5, 40, 50, 63, 80];
+    const decade = Math.floor(n / 10), base = NOMINAL[((n % 10) + 10) % 10];
+    const f = base * Math.pow(10, decade - 1);
+    return (f >= 1000 ? (f / 1000) + 'k' : String(+f.toFixed(1))) + 'Hz';
+}
+
+// 室モード列挙（直方体・剛壁）: f = (c/2)·√((nx/W)²+(ny/D)²+(nz/H)²)
+function enumerateRoomModes(W, D, H, fMax, c) {
+    c = c || ROOM_ACOUSTICS.c;
+    const modes = [];
+    const nxMax = Math.floor(2 * fMax * W / c), nyMax = Math.floor(2 * fMax * D / c), nzMax = Math.floor(2 * fMax * H / c);
+    for (let nx = 0; nx <= nxMax; nx++) {
+        for (let ny = 0; ny <= nyMax; ny++) {
+            for (let nz = 0; nz <= nzMax; nz++) {
+                if (nx === 0 && ny === 0 && nz === 0) continue;
+                const f = (c / 2) * Math.sqrt((nx / W) ** 2 + (ny / D) ** 2 + (nz / H) ** 2);
+                if (f > fMax) continue;
+                const nz_count = (nx > 0) + (ny > 0) + (nz > 0);
+                const type = nz_count === 1 ? 'axial' : (nz_count === 2 ? 'tangential' : 'oblique');
+                modes.push({ nx, ny, nz, f, type });
+            }
+        }
+    }
+    modes.sort((a, b) => a.f - b.f);
+    return modes;
+}
+
+// 室モード表示範囲: 下限=最低モードの帯域(最低10Hz帯)、上限=f_sを含む帯域の上端（最大500Hz帯）
+function roomModeBandRange(W, D, H, fs) {
+    const c = ROOM_ACOUSTICS.c;
+    const fLowest = (c / 2) / Math.max(W, D, H);
+    const nStart = Math.max(ROOM_ACOUSTICS.modeBandMinN, thirdOctaveIndexOf(fLowest));
+    const nFs = (fs !== null && fs > 0) ? thirdOctaveIndexOf(fs) : ROOM_ACOUSTICS.modeBandMaxN;
+    const nEnd = Math.max(nStart, Math.min(ROOM_ACOUSTICS.modeBandMaxN, nFs));
+    return { nStart, nEnd, fsOutOfRange: fs !== null && nFs > ROOM_ACOUSTICS.modeBandMaxN };
+}
+
+// 帯域別モード数（軸・接線・斜め）
+function countModesByBand(modes, nStart, nEnd) {
+    const bands = [];
+    for (let n = nStart; n <= nEnd; n++) bands.push({ ...thirdOctaveBand(n), axial: 0, tangential: 0, oblique: 0, modes: [] });
+    for (const m of modes) {
+        const i = thirdOctaveIndexOf(m.f) - nStart;
+        if (i < 0 || i >= bands.length) continue;
+        bands[i][m.type]++;
+        bands[i].modes.push(m);
+    }
+    return bands;
+}
+
+// モードの音圧分布（正規化）: p = cos(nxπx/W)·cos(nyπy/D)·cos(nzπz/H)
+function modePressure(mode, x, y, z, W, D, H) {
+    return Math.cos(mode.nx * Math.PI * x / W) * Math.cos(mode.ny * Math.PI * y / D) * Math.cos(mode.nz * Math.PI * z / H);
+}
+
+// モードの種別表記（W=幅, D=奥行, H=高さ）
+function modeTypeLabel(m) {
+    const axes = [];
+    if (m.nx > 0) axes.push('幅');
+    if (m.ny > 0) axes.push('奥行');
+    if (m.nz > 0) axes.push('高さ');
+    const t = { axial: '軸', tangential: '接線', oblique: '斜め' }[m.type];
+    return t + '（' + axes.join('×') + '）';
+}
+
 let selectedSpecs = [{}, {}, {}];
 let lastData = {};
 let currentMode = 'sim';
@@ -740,8 +905,9 @@ function selectSize(index, categoryKey, modelKey, thickKey, sizeKey) {
 function prepareForPrint() { window.print(); }
 
 // ─────────────────────────────────────────────────────
-// calculate() — Rev 1.0
+// calculate() — Rev 1.1 (V8.0)
 // 追加: Schroeder fg計算 / 拡散カバレッジ率（DIFFUSION+HYBRIDカテゴリ分離）
+// V8.0: fg は「パネル設置前」の全帯域平均RTから算出（固定）。RT・達成率・判定の計算は変更なし
 // ─────────────────────────────────────────────────────
 function calculate() {
     const w = parseFloat(document.getElementById('w').value) || 0.1;
@@ -867,12 +1033,12 @@ function calculate() {
     const excludeFloor  = document.getElementById('excludeFloor').checked;
     const usableSurface = excludeFloor ? (S_wall + S_ceiling) : S_total;  // 床除外ON: 壁+天井 / OFF: 全6面
 
-    // ── Schroeder周波数計算 ──
-    // fg = 2000 × √(T60 / V)  [Hz]
-    // 測定モードでは測定RT60の平均値を使用
-    const fg = (avgRT_after > 0 && V > 0)
-        ? Math.round(2000 * Math.sqrt(avgRT_after / V))
-        : null;
+    // ── シュレーダー周波数 f_s（V8.0）──
+    // f_s = 2000 × √(T / V)  [Hz]、T = パネル設置前の全帯域平均RT（パネル枚数では動かない）
+    // simモード: 設置前の計算RT / 測定モード: 実測RTの全帯域平均
+    const fsRaw = calcSchroederFrequency(avgRT_before, V);
+    const fg = fsRaw !== null ? Math.round(fsRaw) : null;
+    lastRoom = { w, d, h, V, fs: fsRaw, T: avgRT_before };
 
     // ── 拡散カバレッジ率 ──
     const diffCoverageRate = usableSurface > 0 ? (diffusionPanelM2 / usableSurface) * 100 : 0;
@@ -945,17 +1111,26 @@ function updateUI(rt_before, rt_after, avgBefore, avgAfter, targetRT, targetObj,
             `<span style="color:var(--dim);">拡散カバレッジ: —</span>`;
     }
 
-    // ── 3枚目カード: 有効下限周波数（旧称 Schroeder fg）──
+    // ── 4枚目カード（V8.0）: 有効下限周波数 = シュレーダー周波数 f_s（設置前・固定）──
     let fgColor = 'var(--dim)', fgLabel = '';
+    const fsCard = document.getElementById('cardSchroeder');
     if (fg !== null) {
         if (fg < 300)      { fgColor = 'var(--success)'; fgLabel = 'シミュレーション 有効域'; }
         else if (fg < 500) { fgColor = 'var(--warning)'; fgLabel = '境界域'; }
         else               { fgColor = 'var(--caution)'; fgLabel = '小部屋 注意'; }
-        document.getElementById('fgDisplay').innerHTML =
-            `<span style="color:var(--dim);">有効下限周波数: </span><span style="color:${fgColor}; font-weight:bold;">${fg}Hz</span>` +
-            ` <span style="color:${fgColor}; font-size:0.58rem;">${fgLabel}</span>`;
+        document.getElementById('fsValue').textContent = fg + 'Hz';
+        document.getElementById('fsValue').style.color = fgColor;
+        document.getElementById('fsLabel').textContent = fgLabel;
+        document.getElementById('fsLabel').style.color = fgColor;
+        const srcLabel = (currentMode === 'measure' && measurementData) ? '実測RT' : '設置前RT';
+        document.getElementById('fsBasis').textContent =
+            `2000√(T/V)  T=${srcLabel}の全帯域平均 ${lastRoom.T.toFixed(2)}s / V=${V.toFixed(1)}㎥`;
+        fsCard.style.borderColor = fgColor;
     } else {
-        document.getElementById('fgDisplay').textContent = '';
+        document.getElementById('fsValue').textContent = '-';
+        document.getElementById('fsLabel').textContent = '';
+        document.getElementById('fsBasis').textContent = '';
+        fsCard.style.borderColor = 'var(--border)';
     }
 
     // ── 実用性評価カード ──
@@ -1038,8 +1213,10 @@ function updateUI(rt_before, rt_after, avgBefore, avgAfter, targetRT, targetObj,
     }
 
     detailedNote.innerHTML = adviceText;
-    updateChart(rt_before, rt_after, targetRT, sBar);
-    lastData = { rt_after: avgAfter, rt_before: avgBefore, targetRT, achievementRate, totalPanelM2, V, status };
+    updateChart(rt_before, rt_after, targetRT, sBar, lastRoom.fs);
+    updateModeView();
+    renderDecayPanel();
+    lastData = { rt_after: avgAfter, rt_before: avgBefore, targetRT, achievementRate, totalPanelM2, V, status, fs: fg };
 }
 
 window.addEventListener('DOMContentLoaded', init);
@@ -1047,8 +1224,10 @@ window.addEventListener('DOMContentLoaded', init);
 
 <script>
 // ========================================
-// Web Worker: ブロードバンド解析エンジン（Rev 1.0）
+// Web Worker: ブロードバンド解析エンジン（Rev 1.1 / V8.0）
 // 処理フロー: Farina deconv → BPF×18 → SNR → Schroeder → RT計算
+// V8.0: 減衰カーブ表示用に EDC・ETC（時間軸を間引き）・切り捨て点・回帰区間を追加で返す
+//       RTの計算手順と結果は Rev 1.0 から変更なし。IRは再解析用に保持（1/12・1/24 oct 拡張の準備）
 // ========================================
 const workerCode = `
 'use strict';
@@ -1057,6 +1236,7 @@ let _fs  = 48000;
 let _cfg = null;
 let _noiseFloor = null;
 let _latencyOffset = null;
+let _lastIR = null;   // V8.0: 直近のIR（減衰カーブの再解析用）
 
 self.onmessage = function(e) {
     const msg = e.data;
@@ -1069,6 +1249,7 @@ self.onmessage = function(e) {
         return;
     }
     if (msg.type === 'ANALYZE_ALL') { analyzeAll(msg); }
+    if (msg.type === 'REANALYZE_DECAY') { reanalyzeDecay(msg.resolution); }
 };
 
 function calculateNoiseFloorFromRecording(signal) {
@@ -1278,12 +1459,14 @@ function calcRT(edcDB, truncIdx, peakIdx, fs) {
         return {rt60:rt,method,r2};
     }
     const maxSearchSec=RT_MAX*2.0;
-    const v60=validate(lsqRT(edcDB,truncIdx,peakIdx,fs,-5,-65,maxSearchSec),'T60');
-    if(v60) return v60;
+    // V8.0: 判定は Rev 1.0 と同一。採用した回帰の区間（fit）を表示用に付加するのみ
+    const r60=lsqRT(edcDB,truncIdx,peakIdx,fs,-5,-65,maxSearchSec);
+    const v60=validate(r60,'T60');
+    if(v60){v60.fit=r60;return v60;}
     const r30=lsqRT(edcDB,truncIdx,peakIdx,fs,-5,-35,maxSearchSec);
-    if(r30){const v30=validate({rt:r30.rt*2.0,r2:r30.r2},'T30');if(v30) return v30;}
+    if(r30){const v30=validate({rt:r30.rt*2.0,r2:r30.r2},'T30');if(v30){v30.fit=r30;return v30;}}
     const r20=lsqRT(edcDB,truncIdx,peakIdx,fs,-5,-25,maxSearchSec);
-    if(r20){const v20=validate({rt:r20.rt*3.0,r2:r20.r2},'T20');if(v20) return v20;}
+    if(r20){const v20=validate({rt:r20.rt*3.0,r2:r20.r2},'T20');if(v20){v20.fit=r20;return v20;}}
     return null;
 }
 
@@ -1306,16 +1489,84 @@ function lsqRT(edcDB, truncIdx, peakIdx, fs, startDB, endDB, maxSearchSec) {
     let ssTot=0,ssRes=0;
     for(let i=s;i<=e;i++){const t=i/fs,pred=slope*t+intercept;ssTot+=(edcDB[i]-meanY)**2;ssRes+=(edcDB[i]-pred)**2;}
     const r2=ssTot>0?1.0-ssRes/ssTot:0;
-    return {rt:(endDB-startDB)/slope,r2};
+    return {rt:(endDB-startDB)/slope,r2,s,e,slope,intercept,startDB,endDB};
+}
+
+// ── V8.0: 1帯域の解析（Rev 1.0 の analyzeAll ループ本体と同一手順）+ 減衰カーブ表示用データ ──
+function analyzeBand(ir, band, prm) {
+    const fs=_fs;
+    const sections=designButterworthBPF(band,fs,prm.bpfOrder,prm.bpfMargin);
+    const irFiltered=applyBiquadCascade(ir,sections);
+    const {snr,peakIdx,noiseRMS}=calcSNR(irFiltered,-1);
+    if(snr<prm.minSnr) return {rtResult:null,decay:buildDecayItem(band,irFiltered,peakIdx,snr,noiseRMS,null,null,'SNR不足')};
+    const schResult=schroederIntegral(irFiltered,snr,peakIdx,noiseRMS);
+    if(!schResult) return {rtResult:null,decay:buildDecayItem(band,irFiltered,peakIdx,snr,noiseRMS,null,null,'EDC算出不可')};
+    const {edcDB,truncIdx}=schResult;
+    const rtResult=calcRT(edcDB,truncIdx,peakIdx,fs);
+    return {rtResult,decay:buildDecayItem(band,irFiltered,peakIdx,snr,noiseRMS,schResult,rtResult,rtResult?null:'回帰の採用条件を満たさず')};
+}
+
+// ── V8.0: 減衰カーブ（表示専用）。t=0 は帯域IRのピーク。blockMs ごとに間引き ──
+//   ETC: ブロック内エネルギー平均の dB（最大ブロック=0dB）/ EDC: ブロック中央のSchroeder値（切り捨て点まで）
+function buildDecayItem(band, irF, peakIdx, snr, noiseRMS, sch, rtRes, reason) {
+    const fs=_fs;
+    const dcfg=(_cfg&&_cfg.decay)?_cfg.decay:{};
+    const blockMs=dcfg.blockMs||5, maxSec=dcfg.maxSec||6;
+    const B=Math.max(1,Math.round(blockMs*fs/1000));
+    const end=Math.min(irF.length,peakIdx+Math.round(maxSec*fs));
+    const nb=Math.max(0,Math.floor((end-peakIdx)/B));
+    const eArr=new Float64Array(nb);
+    let maxE=0;
+    for(let k=0;k<nb;k++){
+        let sum=0; const i0=peakIdx+k*B;
+        for(let i=i0;i<i0+B;i++) sum+=irF[i]*irF[i];
+        eArr[k]=sum/B; if(eArr[k]>maxE) maxE=eArr[k];
+    }
+    const etc=new Array(nb), edc=new Array(nb);
+    for(let k=0;k<nb;k++){
+        etc[k]=(maxE>0&&eArr[k]>0)?Math.max(-150,Math.round(100*Math.log10(eArr[k]/maxE))/10):null;
+        if(sch){
+            const idx=peakIdx+k*B+Math.floor(B/2);
+            const v=(idx<sch.truncIdx)?sch.edcDB[idx]:-999;
+            edc[k]=(v>-999)?Math.round(v*10)/10:null;
+        } else edc[k]=null;
+    }
+    let fit=null;
+    if(rtRes&&rtRes.fit){
+        const f=rtRes.fit;
+        fit={t0Ms:(f.s-peakIdx)/fs*1000,t1Ms:(f.e-peakIdx)/fs*1000,
+             y0:f.slope*(f.s/fs)+f.intercept,y1:f.slope*(f.e/fs)+f.intercept,
+             startDB:f.startDB,endDB:f.endDB};
+    }
+    return {
+        band, blockMs, snr:(isFinite(snr)?Math.round(snr*10)/10:null),
+        valid:!!rtRes, reason:reason||null, etc, edc,
+        noiseDb:(noiseRMS>0&&maxE>0)?Math.round(100*Math.log10(noiseRMS*noiseRMS/maxE))/10:null,
+        truncMs:sch?(sch.truncIdx-peakIdx)/fs*1000:null,
+        fit, rt:rtRes?+rtRes.rt60.toFixed(3):null, method:rtRes?rtRes.method:null, r2:rtRes?+rtRes.r2.toFixed(3):null
+    };
+}
+
+function analysisParams() {
+    return {
+        minSnr   :(_cfg&&_cfg.analysis)?_cfg.analysis.minSnr:15.0,
+        bpfOrder :(_cfg&&_cfg.analysis)?_cfg.analysis.bpfOrder:6,
+        bpfMargin:(_cfg&&_cfg.analysis)?_cfg.analysis.bpfMargin:0.05,
+        bands    :(_cfg&&_cfg.bands)?_cfg.bands:[100,125,160,200,250,315,400,500,630,800,1000,1250,1600,2000,2500,3150,4000,5000]
+    };
+}
+
+// ── V8.0: 表示分解能ごとの帯域（現状は 1/3 oct のみ。1/12・1/24 は将来ここに追加）──
+function bandsForResolution(resolution, prm) {
+    if (resolution === '1/3') return prm.bands;
+    return null;
 }
 
 function analyzeAll(msg) {
     const {recorded,sweep,fLow,fHigh,durationSec}=msg;
     const fs=_fs;
-    const minSnr   =(_cfg&&_cfg.analysis)?_cfg.analysis.minSnr:15.0;
-    const bpfOrder =(_cfg&&_cfg.analysis)?_cfg.analysis.bpfOrder:6;
-    const bpfMargin=(_cfg&&_cfg.analysis)?_cfg.analysis.bpfMargin:0.05;
-    const bands    =(_cfg&&_cfg.bands)?_cfg.bands:[100,125,160,200,250,315,400,500,630,800,1000,1250,1600,2000,2500,3150,4000,5000];
+    const prm=analysisParams();
+    const bands=prm.bands;
     try {
         const recF32=new Float32Array(recorded), swpF32=new Float32Array(sweep);
         const sweepStart=findSweepStart(recF32,swpF32);
@@ -1323,42 +1574,64 @@ function analyzeAll(msg) {
         const endPos=Math.min(sweepStart+swpF32.length+reverbTail,recF32.length);
         const trimmed=recF32.slice(sweepStart,endPos);
         const ir=extractIRFarina(trimmed,swpF32,fLow,fHigh,durationSec);
+        _lastIR=ir;
         const thirdResults=new Array(bands.length).fill(null);
         const methodResults=new Array(bands.length).fill(null);
         const r2Results=new Array(bands.length).fill(null);
+        const decayItems=new Array(bands.length).fill(null);
         for (let bi=0;bi<bands.length;bi++) {
             const band=bands[bi];
             self.postMessage({type:'bandProgress',band,index:bi,total:bands.length});
-            const sections=designButterworthBPF(band,fs,bpfOrder,bpfMargin);
-            const irFiltered=applyBiquadCascade(ir,sections);
-            const {snr,peakIdx,noiseRMS}=calcSNR(irFiltered,-1);
-            if(snr<minSnr) continue;
-            const schResult=schroederIntegral(irFiltered,snr,peakIdx,noiseRMS);
-            if(!schResult) continue;
-            const {edcDB,truncIdx}=schResult;
-            const rtResult=calcRT(edcDB,truncIdx,peakIdx,fs);
+            const res=analyzeBand(ir,band,prm);
+            decayItems[bi]=res.decay;
+            const rtResult=res.rtResult;
             if(!rtResult) continue;
             thirdResults[bi]=+rtResult.rt60.toFixed(3);
             methodResults[bi]=rtResult.method;
             r2Results[bi]=+rtResult.r2.toFixed(3);
         }
-        self.postMessage({type:'result',thirdResults,methodResults,r2Results});
+        const decay={resolution:'1/3',items:decayItems};
+        self.postMessage({type:'result',thirdResults,methodResults,r2Results,decay});
     } catch(err) {
         self.postMessage({type:'error',message:'analyzeAll失敗: '+err.message});
+    }
+}
+
+// ── V8.0: 保持IRから減衰カーブだけを再計算（RT計算には使わない）──
+function reanalyzeDecay(resolution) {
+    try {
+        if(!_lastIR){self.postMessage({type:'decayError',message:'IRが保持されていません。測定を実行してください。'});return;}
+        const prm=analysisParams();
+        const bands=bandsForResolution(resolution,prm);
+        if(!bands){self.postMessage({type:'decayError',message:'表示分解能 '+resolution+' は未対応です（V8.0は1/3 oct固定）'});return;}
+        const items=bands.map(b=>analyzeBand(_lastIR,b,prm).decay);
+        self.postMessage({type:'decayResult',decay:{resolution,items}});
+    } catch(err) {
+        self.postMessage({type:'decayError',message:'reanalyzeDecay失敗: '+err.message});
     }
 }
 `;
 
 let measurementWorker = null;
 
+// V8.0: 既定のWorkerメッセージ処理（測定シーケンス終了後もこれに戻す）
+function onWorkerMessage(e) {
+    if (e.data.type === 'debug') { console.log('[Worker] ' + e.data.message); return; }
+    if (e.data.type === 'result') handleMeasurementResult(e.data);
+    if (e.data.type === 'error')  handleMeasurementError(e.data.message);
+    if (e.data.type === 'decayResult') { decayData = e.data.decay; renderDecayPanel(); }
+    if (e.data.type === 'decayError')  { console.warn('[Decay] ' + e.data.message); }
+}
+
+// V8.0: 減衰カーブの再解析要求（1/12・1/24 oct 拡張用の口。現状は '1/3' のみ対応）
+function requestDecayReanalysis(resolution) {
+    if (measurementWorker) measurementWorker.postMessage({ type: 'REANALYZE_DECAY', resolution });
+}
+
 function initWorker() {
     const blob = new Blob([workerCode], { type: 'text/javascript' });
     measurementWorker = new Worker(URL.createObjectURL(blob));
-    measurementWorker.onmessage = function(e) {
-        if (e.data.type === 'debug') { console.log('[Worker] ' + e.data.message); return; }
-        if (e.data.type === 'result') handleMeasurementResult(e.data);
-        if (e.data.type === 'error')  handleMeasurementError(e.data.message);
-    };
+    measurementWorker.onmessage = onWorkerMessage;
     measurementWorker.onerror = function(err) { console.error('Worker error:', err); };
 }
 
@@ -1371,6 +1644,10 @@ function handleMeasurementResult(data) {
     progressEl.style.display = 'none';
     document.getElementById('recordingAlert').classList.remove('active');
     warnEl.style.display = 'none';
+
+    // V8.0: 減衰カーブ（失敗時も診断用に保持して表示）
+    decayData = data.decay || null;
+    renderDecayPanel();
 
     const thirdResults = data.thirdResults;
     const octaveDefs   = MEASUREMENT_CONFIG.octaveBands;
@@ -1468,7 +1745,7 @@ window.addEventListener('DOMContentLoaded', function() { initWorker(); });
 
 <script>
 // ========================================
-// 測定設定（Rev 1.0 / Broadband Sweep仕様）
+// 測定設定（Rev 1.1 / Broadband Sweep仕様）V8.0: decay 設定を追加
 // ========================================
 const MEASUREMENT_CONFIG = {
     sampleRate: 48000,
@@ -1483,6 +1760,7 @@ const MEASUREMENT_CONFIG = {
     ],
     timing: { delay: 1.0, stimulus: 5.0, recording: 5.0, totalPerBand: 5.0 },
     analysis: { bpfOrder: 6, bpfMargin: 0.05, minSnr: 15.0 },
+    decay: { blockMs: 5, maxSec: 6, resolution: '1/3' },   // V8.0: 減衰カーブ表示（間引き5ms・最大6秒）
     beep: { frequency: 1000, duration: 0.2, gain: 0.3, waitAfter: 1.0 },
     sweepGain: 0.7
 };
@@ -1791,11 +2069,14 @@ async function runMeasurementSequence() {
         measurementWorker.postMessage({type:'ANALYZE_ALL',recorded:recorded.buffer,sweep:sweepSignal.buffer,fLow:sweepFLow,fHigh:sweepFHigh,durationSec:sweepDuration},[recorded.buffer,sweepSignal.buffer]);
     });
 
+    measurementWorker.onmessage=onWorkerMessage;   // V8.0: 既定の処理に戻す
     document.getElementById('recordingAlert').classList.remove('active');
     if(mediaStream){mediaStream.getTracks().forEach(t=>t.stop());mediaStream=null;}
     if(audioContext){try{await audioContext.close();}catch(e){}audioContext=null;}
 
-    handleMeasurementResult({type:'result',thirdResults:analysisResult.thirdResults});
+    // V8.0: 方式(T60/T30/T20)・R²・減衰カーブも渡す（Rev 1.6 では thirdResults のみで、方式バッジが常にT60になっていた）
+    handleMeasurementResult({type:'result',thirdResults:analysisResult.thirdResults,
+        methodResults:analysisResult.methodResults,r2Results:analysisResult.r2Results,decay:analysisResult.decay});
 }
 </script>
 
@@ -1829,9 +2110,54 @@ function sendToGoogleForm() {
     window.open(`${formUrl}?${params.toString()}`,'_blank');
 }
 
-// updateChart() — Rev 1.4
+// ─────────────────────────────────────────────────────
+// f_s 表示プラグイン（V8.0）— カテゴリ軸上の補間位置に線を引き、左側をグレーの透過マスクで覆う
+//   idx: カテゴリ軸の小数インデックス（RTグラフ: log2(f_s/125)、室モード: 10·log10(f_s) − n_start）
+// ─────────────────────────────────────────────────────
+function makeFsMarkerPlugin(fs, idx, opts) {
+    opts = opts || {};
+    return {
+        id: 'fsMarker',
+        afterDatasetsDraw(chart) {
+            if (fs === null || fs === undefined || !isFinite(idx)) return;
+            const xs = chart.scales.x, ca = chart.chartArea, n = chart.data.labels.length;
+            if (!xs || n < 1) return;
+            const p0   = xs.getPixelForTick(0);
+            const step = n > 1 ? (xs.getPixelForTick(1) - p0) : (ca.right - ca.left);
+            const xRaw = p0 + idx * step;
+            const x    = Math.min(ca.right, xRaw);
+            const c = chart.ctx;
+            c.save();
+            if (opts.mask && x > ca.left) {
+                c.fillStyle = 'rgba(139,148,158,0.22)';
+                c.fillRect(ca.left, ca.top, x - ca.left, ca.bottom - ca.top);
+                if (x - ca.left > 44) {
+                    c.fillStyle = 'rgba(230,237,243,0.75)';
+                    c.font = 'bold 11px sans-serif';
+                    c.textAlign = 'center';
+                    c.fillText('不確定', (ca.left + x) / 2, ca.bottom - 10);
+                }
+            }
+            if (xRaw >= ca.left && xRaw <= ca.right) {
+                c.strokeStyle = '#d29922'; c.lineWidth = 1.5; c.setLineDash([6, 4]);
+                c.beginPath(); c.moveTo(x, ca.top); c.lineTo(x, ca.bottom); c.stroke();
+                c.setLineDash([]);
+                c.fillStyle = '#d29922'; c.font = 'bold 11px sans-serif';
+                c.textAlign = x > ca.right - 90 ? 'right' : 'left';
+                c.fillText('f_s ' + Math.round(fs) + 'Hz', x + (c.textAlign === 'right' ? -4 : 4), ca.top + 12);
+            } else if (opts.outOfRangeText) {
+                c.fillStyle = '#d29922'; c.font = 'bold 11px sans-serif'; c.textAlign = 'right';
+                c.fillText(opts.outOfRangeText, ca.right - 4, ca.top + 12);
+            }
+            c.restore();
+        }
+    };
+}
+
+// updateChart() — Rev 1.5 (V8.0)
 // 第2Y軸: 室平均散乱係数 s̄（0〜0.5固定）/ sBarがnullの場合は曲線非表示
-function updateChart(rt_before, rt_after, targetRT, dci) {
+// V8.0: f_s（設置前）の補間位置 log2(f_s/125) に線、f_s以下をグレーの透過マスク
+function updateChart(rt_before, rt_after, targetRT, dci, fs) {
     const sBar = dci;  // 引数名は互換性のため維持、実体はs̄
     const ctx = document.getElementById('rtChart').getContext('2d');
     if (chart) chart.destroy();
@@ -1915,9 +2241,14 @@ function updateChart(rt_before, rt_after, targetRT, dci) {
         };
     }
 
+    const fsIdx = (fs !== null && fs !== undefined && fs > 0) ? Math.log2(fs / FREQS[0]) : NaN;
+    const fsOutText = (fs === null || fs === undefined) ? null
+        : (fs > FREQS[FREQS.length - 1] ? ('f_s ' + Math.round(fs) + 'Hz（全帯域が不確定）')
+        : (fs < FREQS[0] ? ('f_s ' + Math.round(fs) + 'Hz（125Hz未満）') : null));
     chart = new Chart(ctx, {
         type: 'line',
         data: { labels: FREQS.map(f => f + 'Hz'), datasets },
+        plugins: [makeFsMarkerPlugin(fs, fsIdx, { mask: true, outOfRangeText: fsOutText })],
         options: {
             responsive: true, maintainAspectRatio: false, spanGaps: true,
             interaction: { mode: 'index', intersect: false },
@@ -1945,9 +2276,16 @@ function updateChart(rt_before, rt_after, targetRT, dci) {
                             if (ctx.datasetIndex === 2) return ctx.dataset.label + ': ' + ctx.parsed.y.toFixed(2) + 's';
                             const raw = ctx.datasetIndex === 0 ? rt_before[ctx.dataIndex] : rt_after[ctx.dataIndex];
                             if (raw === null) return ctx.dataset.label + ': N/A（測定不可）';
-                            const bi = ctx.dataIndex;
-                            const r2   = (window._r2Results && window._r2Results[bi] != null) ? window._r2Results[bi] : null;
-                            const meth = (window._methodResultsAll && window._methodResultsAll[bi]) ? window._methodResultsAll[bi] : null;
+                            // V8.0: 実測値（Before）に、オクターブ帯域に属する1/3oct 3帯域の最も低い方式と最小R²を表示
+                            let r2 = null, meth = null;
+                            if (ctx.datasetIndex === 0 && currentMode === 'measure' && measurementData && window._methodResultsAll) {
+                                const RANK = { 'T20': 0, 'T30': 1, 'T60': 2 };
+                                for (const ti of MEASUREMENT_CONFIG.octaveBands[ctx.dataIndex].indices) {
+                                    const m = window._methodResultsAll[ti], rr = window._r2Results ? window._r2Results[ti] : null;
+                                    if (m && (meth === null || RANK[m] < RANK[meth])) meth = m;
+                                    if (rr != null && (r2 === null || rr < r2)) r2 = rr;
+                                }
+                            }
                             let suffix = '';
                             if (meth && r2 != null) suffix = ' (' + meth + ', R²=' + r2.toFixed(2) + ')';
                             else if (meth) suffix = ' (' + meth + ')';
@@ -1961,5 +2299,259 @@ function updateChart(rt_before, rt_after, targetRT, dci) {
 }
 
 </script>
+<script>
+// ========================================
+// V8.0: グラフタブ（残響時間｜減衰カーブ｜室モード）
+// ========================================
+function switchGraphTab(tab) {
+    activeGraphTab = tab;
+    document.querySelectorAll('#graphTabs .tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+    ['rt', 'decay', 'mode'].forEach(t => document.getElementById('tab_' + t).classList.toggle('active', t === tab));
+    if (tab === 'rt') calculate();   // 非表示中に作ったグラフは寸法が崩れるため、表示時に作り直す
+    if (tab === 'mode') { renderModeChart(); drawModePlan(); }
+    if (tab === 'decay') renderDecayPanel();
+}
+
+// ── 室モード（B: 帯域別モード数 / D: 平面図）──
+function updateModeView() {
+    const { w, d, h, fs } = lastRoom;
+    if (!(w > 0 && d > 0 && h > 0)) return;
+    const range = roomModeBandRange(w, d, h, fs);
+    const fMax  = thirdOctaveBand(range.nEnd).hi;
+    const modes = enumerateRoomModes(w, d, h, fMax);
+    modeView.range = range;
+    modeView.bands = countModesByBand(modes, range.nStart, range.nEnd);
+
+    const hasPlanModes = b => b.modes.some(m => ROOM_ACOUSTICS.planModeTypes.includes(m.type));
+    if (modeView.selectedN === null || modeView.selectedN < range.nStart || modeView.selectedN > range.nEnd) {
+        const first = modeView.bands.find(hasPlanModes);
+        modeView.selectedN = first ? first.n : range.nStart;
+        modeView.selectedKey = null;
+    }
+    const slider = document.getElementById('modeHeight');
+    slider.max = h.toFixed(2);
+    if (parseFloat(slider.value) > h) slider.value = h.toFixed(2);
+    document.getElementById('modeHeightVal').textContent = parseFloat(slider.value).toFixed(2) + 'm';
+
+    fillModeSelect();
+    if (activeGraphTab === 'mode') { renderModeChart(); drawModePlan(); }
+}
+
+function selectedBand() { return modeView.bands.find(b => b.n === modeView.selectedN) || null; }
+function modeKey(m) { return m.nx + ',' + m.ny + ',' + m.nz; }
+
+function fillModeSelect() {
+    const sel = document.getElementById('modeSelect');
+    const band = selectedBand();
+    sel.innerHTML = '';
+    const list = band ? band.modes.filter(m => ROOM_ACOUSTICS.planModeTypes.includes(m.type)) : [];
+    list.forEach(m => {
+        const o = document.createElement('option');
+        o.value = modeKey(m);
+        o.textContent = `(${m.nx},${m.ny},${m.nz})  ${m.f.toFixed(1)}Hz  ${modeTypeLabel(m)}`;
+        sel.appendChild(o);
+    });
+    if (list.length === 0) {
+        const o = document.createElement('option');
+        o.value = ''; o.textContent = band && band.modes.length > 0 ? 'この帯域は斜めモードのみ' : 'この帯域にモードはありません';
+        sel.appendChild(o);
+        modeView.selectedKey = null;
+        return;
+    }
+    if (!list.some(m => modeKey(m) === modeView.selectedKey)) modeView.selectedKey = modeKey(list[0]);
+    sel.value = modeView.selectedKey;
+}
+
+function onModeSelect() { modeView.selectedKey = document.getElementById('modeSelect').value || null; drawModePlan(); }
+function onModeHeight() {
+    document.getElementById('modeHeightVal').textContent = parseFloat(document.getElementById('modeHeight').value).toFixed(2) + 'm';
+    drawModePlan();
+}
+
+function renderModeChart() {
+    const bands = modeView.bands, range = modeView.range;
+    if (!range) return;
+    const ctx = document.getElementById('modeChart').getContext('2d');
+    if (modeChart) modeChart.destroy();
+    const fs = lastRoom.fs;
+    const fsIdx = (fs !== null && fs > 0) ? (10 * Math.log10(fs) - range.nStart) : NaN;
+    const outText = range.fsOutOfRange ? ('f_s ' + Math.round(fs) + 'Hz は表示範囲外（上限 ' + Math.round(thirdOctaveBand(ROOM_ACOUSTICS.modeBandMaxN).hi) + 'Hz）') : null;
+    const selIdx = bands.findIndex(b => b.n === modeView.selectedN);
+    const selectPlugin = {
+        id: 'bandSelect',
+        beforeDatasetsDraw(c) {
+            if (selIdx < 0) return;
+            const xs = c.scales.x, ca = c.chartArea, n = c.data.labels.length;
+            const step = n > 1 ? xs.getPixelForTick(1) - xs.getPixelForTick(0) : ca.right - ca.left;
+            const x = xs.getPixelForTick(selIdx);
+            c.ctx.save();
+            c.ctx.fillStyle = 'rgba(56,139,253,0.15)';
+            c.ctx.fillRect(x - step / 2, ca.top, step, ca.bottom - ca.top);
+            c.ctx.restore();
+        }
+    };
+    modeChart = new Chart(ctx, {
+        type: 'bar',
+        data: {
+            labels: bands.map(b => b.label),
+            datasets: [
+                { label: '軸モード',   data: bands.map(b => b.axial),      backgroundColor: '#388bfd', stack: 'm' },
+                { label: '接線モード', data: bands.map(b => b.tangential), backgroundColor: '#39d353', stack: 'm' },
+                { label: '斜めモード', data: bands.map(b => b.oblique),    backgroundColor: '#6e7681', stack: 'm' }
+            ]
+        },
+        plugins: [selectPlugin, makeFsMarkerPlugin(fs, fsIdx, { mask: false, outOfRangeText: outText })],
+        options: {
+            responsive: true, maintainAspectRatio: false, animation: false,
+            onClick: (evt, els, c) => {
+                const i = Math.round(c.scales.x.getValueForPixel(evt.x));
+                if (i >= 0 && i < bands.length) {
+                    modeView.selectedN = bands[i].n; modeView.selectedKey = null;
+                    fillModeSelect(); renderModeChart(); drawModePlan();
+                }
+            },
+            scales: {
+                x: { stacked: true, grid: { color: '#30363d' }, ticks: { color: '#8b949e', font: { size: 10 }, maxRotation: 60, minRotation: 45 },
+                     title: { display: true, text: '1/3オクターブ帯域（中心周波数）', color: '#8b949e', font: { size: 11 } } },
+                y: { stacked: true, beginAtZero: true, grid: { color: '#30363d' }, ticks: { color: '#8b949e', font: { size: 10 }, precision: 0 },
+                     title: { display: true, text: 'モード数 [本]', color: '#8b949e', font: { size: 11, weight: 'bold' } } }
+            },
+            plugins: {
+                legend: { labels: { color: '#e6edf3', font: { size: 11 }, usePointStyle: true } },
+                tooltip: {
+                    backgroundColor: 'rgba(22,27,34,0.95)', borderColor: '#30363d', borderWidth: 1,
+                    callbacks: {
+                        title: items => {
+                            const b = bands[items[0].dataIndex];
+                            return `${b.label} 帯域（${b.lo.toFixed(1)}〜${b.hi.toFixed(1)}Hz）`;
+                        },
+                        footer: items => '合計: ' + bands[items[0].dataIndex].modes.length + ' 本（クリックで平面図）'
+                    }
+                }
+            }
+        }
+    });
+}
+
+function drawModePlan() {
+    const cv = document.getElementById('modePlanCanvas');
+    const c = cv.getContext('2d');
+    const info = document.getElementById('modePlanInfo');
+    c.clearRect(0, 0, cv.width, cv.height);
+    const band = selectedBand();
+    const mode = band ? band.modes.find(m => modeKey(m) === modeView.selectedKey) : null;
+    const { w, d, h } = lastRoom;
+    const pad = 30;
+    const scale = Math.min((cv.width - pad * 2) / w, (cv.height - pad * 2) / d);
+    const pw = Math.max(1, Math.round(w * scale)), ph = Math.max(1, Math.round(d * scale));
+    const ox = Math.round((cv.width - pw) / 2), oy = Math.round((cv.height - ph) / 2);
+    if (!mode) {
+        c.strokeStyle = '#30363d'; c.strokeRect(ox + 0.5, oy + 0.5, pw, ph);
+        info.textContent = band ? (band.modes.length > 0
+            ? `${band.label} 帯域は斜めモードのみです（平面図は軸・接線モードが対象）`
+            : `${band.label} 帯域にモードはありません`) : '';
+        return;
+    }
+    const z = Math.min(h, Math.max(0, parseFloat(document.getElementById('modeHeight').value) || 0));
+    const img = c.createImageData(pw, ph);
+    for (let j = 0; j < ph; j++) {
+        const y = (j + 0.5) / ph * d;
+        for (let i = 0; i < pw; i++) {
+            const x = (i + 0.5) / pw * w;
+            const p = modePressure(mode, x, y, z, w, d, h);
+            const a = Math.min(1, Math.abs(p));
+            const k = (j * pw + i) * 4;
+            if (p >= 0) { img.data[k] = 255; img.data[k + 1] = Math.round(255 * (1 - a)); img.data[k + 2] = Math.round(255 * (1 - a)); }
+            else        { img.data[k] = Math.round(255 * (1 - a)); img.data[k + 1] = Math.round(255 * (1 - a)); img.data[k + 2] = 255; }
+            img.data[k + 3] = 255;
+        }
+    }
+    c.putImageData(img, ox, oy);
+    c.strokeStyle = '#8b949e'; c.lineWidth = 1; c.strokeRect(ox + 0.5, oy + 0.5, pw, ph);
+    c.fillStyle = '#8b949e'; c.font = '11px sans-serif'; c.textAlign = 'center';
+    c.fillText(`幅 W = ${w.toFixed(1)}m`, ox + pw / 2, oy + ph + 18);
+    c.save(); c.translate(ox - 10, oy + ph / 2); c.rotate(-Math.PI / 2); c.fillText(`奥行 D = ${d.toFixed(1)}m`, 0, 0); c.restore();
+    const zNote = mode.nz === 0 ? '高さに依存しない（全高さで同じ分布）' : `高さ ${z.toFixed(2)}m の断面`;
+    info.textContent = `(${mode.nx},${mode.ny},${mode.nz})  ${mode.f.toFixed(1)}Hz  ${modeTypeLabel(mode)} — ${zNote}`;
+}
+
+// ── 減衰カーブ（測定モード専用）──
+let _decayOptionsFor = null;
+function renderDecayPanel() {
+    const show = currentMode === 'measure' && decayData && Array.isArray(decayData.items);
+    document.getElementById('decayEmpty').style.display  = show ? 'none' : 'flex';
+    document.getElementById('decayChart').style.display  = show ? 'block' : 'none';
+    document.getElementById('decayToolbar').style.display = show ? 'flex' : 'none';
+    if (!show) { if (decayChart) { decayChart.destroy(); decayChart = null; } return; }
+    const sel = document.getElementById('decayBandSelect');
+    if (_decayOptionsFor !== decayData) {
+        const prev = sel.value;
+        sel.innerHTML = '';
+        decayData.items.forEach((it, i) => {
+            if (!it) return;
+            const o = document.createElement('option');
+            o.value = i;
+            o.textContent = it.band + 'Hz' + (it.valid ? '' : '（判定不可）');
+            sel.appendChild(o);
+        });
+        const i1k = decayData.items.findIndex(it => it && it.band === 1000);
+        sel.value = (prev !== '' && decayData.items[prev]) ? prev : String(i1k >= 0 ? i1k : 0);
+        document.getElementById('decayResolutionLabel').textContent = '表示分解能: ' + (decayData.resolution || '1/3') + ' oct';
+        _decayOptionsFor = decayData;
+    }
+    if (activeGraphTab === 'decay') renderDecayChart();
+}
+
+function renderDecayChart() {
+    if (!decayData) return;
+    const it = decayData.items[parseInt(document.getElementById('decayBandSelect').value)];
+    if (!it) return;
+    const bm = it.blockMs, half = bm / 2;
+    const pts = arr => arr.map((y, k) => ({ x: k * bm + half, y })).filter(p => p.y !== null);
+    const etc = pts(it.etc), edc = pts(it.edc);
+    const xMaxData = it.etc.length * bm;
+    // 表示範囲: 回帰区間の約2倍を基準に、切り捨て点が近ければ含める
+    let xMax = it.fit ? Math.max(300, it.fit.t1Ms * 2.2) : (it.truncMs ? it.truncMs * 1.2 : 2000);
+    if (it.truncMs && it.fit && it.truncMs < it.fit.t1Ms * 4) xMax = Math.max(xMax, it.truncMs * 1.1);
+    xMax = Math.min(xMaxData, Math.ceil(xMax / 100) * 100);
+    const datasets = [
+        { label: 'ETC（IR²・5ms平均）', data: etc, borderColor: 'rgba(139,148,158,0.75)', borderWidth: 1, pointRadius: 0, fill: false },
+        { label: 'EDC（シュレーダー）', data: edc, borderColor: '#39d353', borderWidth: 2.5, pointRadius: 0, fill: false }
+    ];
+    if (it.fit) datasets.push({ label: `回帰 ${it.method}（${it.fit.startDB}〜${it.fit.endDB}dB）`,
+        data: [{ x: it.fit.t0Ms, y: it.fit.y0 }, { x: it.fit.t1Ms, y: it.fit.y1 }],
+        borderColor: '#f0883e', borderWidth: 2, borderDash: [6, 4], pointRadius: 3, fill: false });
+    if (it.noiseDb !== null) datasets.push({ label: 'ノイズフロア（ETC基準）', data: [{ x: 0, y: it.noiseDb }, { x: xMax, y: it.noiseDb }],
+        borderColor: 'rgba(255,123,114,0.7)', borderWidth: 1, borderDash: [3, 3], pointRadius: 0, fill: false });
+    if (it.truncMs !== null) datasets.push({ label: '切り捨て点', data: [{ x: it.truncMs, y: 5 }, { x: it.truncMs, y: -100 }],
+        borderColor: '#bc8cff', borderWidth: 1.5, borderDash: [2, 3], pointRadius: 0, fill: false });
+
+    const ctx = document.getElementById('decayChart').getContext('2d');
+    if (decayChart) decayChart.destroy();
+    decayChart = new Chart(ctx, {
+        type: 'line', data: { datasets },
+        options: {
+            responsive: true, maintainAspectRatio: false, animation: false, parsing: true,
+            interaction: { mode: 'nearest', intersect: false },
+            scales: {
+                x: { type: 'linear', min: 0, max: xMax, grid: { color: '#30363d' }, ticks: { color: '#8b949e', font: { size: 10 } },
+                     title: { display: true, text: '時間 [ms]（t=0: 帯域IRのピーク）', color: '#8b949e', font: { size: 11 } } },
+                y: { min: -100, max: 5, grid: { color: '#30363d' }, ticks: { color: '#8b949e', font: { size: 10 }, stepSize: 10 },
+                     title: { display: true, text: 'レベル [dB]', color: '#8b949e', font: { size: 11, weight: 'bold' } } }
+            },
+            plugins: {
+                legend: { labels: { color: '#e6edf3', font: { size: 10 }, boxWidth: 18 } },
+                tooltip: { backgroundColor: 'rgba(22,27,34,0.95)', borderColor: '#30363d', borderWidth: 1,
+                    callbacks: { label: c => `${c.dataset.label}: ${c.parsed.y.toFixed(1)}dB @ ${c.parsed.x.toFixed(0)}ms` } }
+            }
+        }
+    });
+    const snrTxt = it.snr !== null ? ` / SNR ${it.snr}dB` : '';
+    document.getElementById('decayInfo').textContent = it.valid
+        ? `${it.band}Hz: RT ${it.rt.toFixed(2)}s（${it.method}, R²=${it.r2.toFixed(2)}）${snrTxt}`
+        : `${it.band}Hz: 判定不可（${it.reason}）${snrTxt}`;
+}
+</script>
 </body>
+
 </html>
