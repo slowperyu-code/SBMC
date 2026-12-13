@@ -8,7 +8,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta http-equiv="Content-Security-Policy" content="upgrade-insecure-requests">
     <link rel="canonical" href="https://soundbox.altwaves.co.jp/">
-    <meta name="description" content="Soundbox Engine v8.0 (Rev 0.3): Honest Measurement">
+    <meta name="description" content="Soundbox Engine v8.0 (Rev 0.4): Honest Measurement">
     <title>Soundbox Material Calculator v8 | プロフェッショナル調音設計ツール</title>
     
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
@@ -74,6 +74,13 @@
         .mode-layout { display: grid; grid-template-columns: 1.35fr 1fr; gap: 12px; margin-top: 10px; }
         .mode-plan-box { border: 1px solid var(--border); border-radius: 8px; padding: 10px; background: rgba(0,0,0,0.2); }
         .mode-plan-box select { height: 28px; line-height: 26px; display: block; }
+        .mode-list-box { margin-top: 10px; max-height: 240px; overflow-y: auto; }
+        .mode-list-title { font-size: 0.75rem; font-weight: bold; margin-bottom: 4px; }
+        table.mode-list { width: 100%; border-collapse: collapse; font-size: 0.7rem; }
+        table.mode-list th, table.mode-list td { border-bottom: 1px solid var(--border); padding: 3px 6px; text-align: left; vertical-align: top; }
+        table.mode-list td:first-child, table.mode-list td:nth-child(2) { font-family: 'Roboto Mono', monospace; white-space: nowrap; }
+        table.mode-list tbody tr { cursor: pointer; }
+        table.mode-list tbody tr:hover, table.mode-list tbody tr.sel { background: rgba(56,139,253,0.15); }
         .mode-plan-box input[type=range] { height: 20px; padding: 0; border: none; background: transparent; }
         #modePlanCanvas { display: block; margin: 8px auto 0 auto; }
         .footer-note { margin-top: 20px; padding: 18px; background: rgba(56, 139, 253, 0.05); border-radius: 8px; border: 1px solid var(--border); }
@@ -144,7 +151,7 @@
                 <button class="btn-base btn-estimate" onclick="sendToGoogleForm()">この内容で見積もり依頼</button>
             </div>
         </div>
-        <div class="subtitle">Soundbox Engine v8.0 (Rev 0.3): Honest Measurement</div>
+        <div class="subtitle">Soundbox Engine v8.0 (Rev 0.4): Honest Measurement</div>
         <div class="logic-note">Hybrid Calculation Engine Active</div>
     </div>
 
@@ -331,7 +338,8 @@
                 <div id="modePlanInfo" class="tab-note" style="text-align:center;"></div>
             </div>
         </div>
-        <div class="tab-note" id="modeNote">棒グラフをクリックすると、その帯域のモードを平面図に表示します。前提: 直方体・剛壁、音速343m/s。平面図は軸モードと接線モードのみ（斜めモードは棒グラフの本数にのみ含む）。色は音圧の位相（赤=正、青=負、白=節）です。</div>
+        <div id="modeList" class="mode-list-box"></div>
+        <div class="tab-note" id="modeNote">重なり度 M = 帯域内のモード本数 ÷ 帯域幅[Hz] × モード1本の帯域幅（2.2/T、T はパネル設置前の残響時間。125Hz未満は125Hzの値）。M が大きいほどモードが重なって応答が均一になり、本数が多いこと自体は悪くありません。M = 3 はシュレーダー周波数 f_s の導出に使われる条件です。リストは f_s 未満で、隣のモードと帯域幅以上離れた孤立モードのみを表示し（同じ周波数に重なるモードは本数を付記）、それ以外は重なって目立ちにくいため省略します。音名は A4 = 440Hz（ISO 16）。行または棒グラフをクリックすると平面図に表示します。前提: 直方体・剛壁、音速343m/s。色は音圧の位相（赤=正、青=負、白=節）です。</div>
     </div>
 
     <div class="footer-note">
@@ -576,6 +584,57 @@ function modeTypeLabel(m) {
     if (m.nz > 0) axes.push('高さ');
     const t = { axial: '軸', tangential: '接線', oblique: '斜め' }[m.type];
     return t + '（' + axes.join('×') + '）';
+}
+
+// ── Rev 0.4: モードの重なり度 M と「目立ちやすいモード」──
+// モード1本の帯域幅 B = 2.2/T [Hz]（減衰率 6.9/T を π で割った値）。
+// 重なり度 M = (帯域内の実モード本数 / 帯域幅[Hz]) × B。M ≈ 3 がシュレーダーの拡散条件で、f_s = 2000√(T/V) はこの条件から導かれる。
+const MODE_OVERLAP_REF = 3;
+const MODE_COINCIDE_HZ = 0.05;   // これ以下の差は「同じ周波数（重なり）」とみなす（寸法比による完全な縮退の判定用）
+
+// 1/3オクターブ帯 n に対応する設置前RT。オクターブ帯(125Hz〜)へ割り当て、125Hz未満は125Hzの値を使う。
+// 値がない帯域（実測で対象外など）は最も近い有効帯域、それもなければ全帯域平均。
+function modeBandT(n) {
+    const tb = Array.isArray(lastRoom.Tb) ? lastRoom.Tb : [];
+    const k = Math.min(tb.length - 1, Math.max(0, Math.round((n - 21) / 3)));
+    if (tb[k] > 0) return tb[k];
+    for (let r = 1; r < tb.length; r++) {
+        if (tb[k - r] > 0) return tb[k - r];
+        if (tb[k + r] > 0) return tb[k + r];
+    }
+    return lastRoom.T > 0 ? lastRoom.T : null;
+}
+
+// 周波数 → 音名（ISO 16: A4 = 440Hz、12平均律）
+function noteName(f) {
+    const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+    const midi = 69 + 12 * Math.log2(f / 440);
+    const m = Math.round(midi), cents = Math.round((midi - m) * 100);
+    return NAMES[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1) + (cents === 0 ? '' : (cents > 0 ? ' +' : ' −') + Math.abs(cents) + 'c');
+}
+
+// f_s より下で、隣（別の周波数）との間隔が帯域幅 B より広く孤立しているモードを抽出。同じ周波数に重なるモードは1組として扱い、重なり本数を付記。
+// 隣と帯域幅以内に並ぶモードは互いに重なって目立ちにくいため、同じ周波数の重なりがあっても対象外とする。
+function findProminentModes(modes, fLimit) {
+    const groups = [];
+    for (const m of modes) {
+        const g = groups[groups.length - 1];
+        if (g && m.f - g.f <= MODE_COINCIDE_HZ) g.modes.push(m); else groups.push({ f: m.f, modes: [m] });
+    }
+    const out = [];
+    for (let i = 0; i < groups.length; i++) {
+        const g = groups[i];
+        if (g.f >= fLimit) break;
+        const T = modeBandT(thirdOctaveIndexOf(g.f));
+        const B = T > 0 ? 2.2 / T : null;
+        const gapLo = i > 0 ? g.f - groups[i - 1].f : Infinity;
+        const gapHi = i < groups.length - 1 ? groups[i + 1].f - g.f : Infinity;
+        const gap = Math.min(gapLo, gapHi);
+        const coincident = g.modes.length > 1;
+        const isolated = B !== null && gap > B;
+        if (isolated) out.push({ f: g.f, modes: g.modes, coincident, isolated, gap, B });
+    }
+    return out;
 }
 
 let selectedSpecs = [{}, {}, {}];
@@ -1039,7 +1098,7 @@ function calculate() {
     // simモード: 設置前の計算RT / 測定モード: 実測RTの全帯域平均
     const fsRaw = calcSchroederFrequency(avgRT_before, V);
     const fg = fsRaw !== null ? Math.round(fsRaw) : null;
-    lastRoom = { w, d, h, V, fs: fsRaw, T: avgRT_before };
+    lastRoom = { w, d, h, V, fs: fsRaw, T: avgRT_before, Tb: rt_before.slice() };   // Rev 0.4: Tb = 設置前のオクターブ帯RT（モード重なり度に使用）
 
     // ── 拡散カバレッジ率 ──
     const diffCoverageRate = usableSurface > 0 ? (diffusionPanelM2 / usableSurface) * 100 : 0;
@@ -2402,6 +2461,12 @@ function updateModeView() {
     const modes = enumerateRoomModes(w, d, h, fMax);
     modeView.range = range;
     modeView.bands = countModesByBand(modes, range.nStart, range.nEnd);
+    modeView.bands.forEach(b => {   // Rev 0.4: 重なり度 M
+        b.T = modeBandT(b.n);
+        b.B = b.T > 0 ? 2.2 / b.T : null;
+        b.M = b.B !== null ? (b.modes.length / (b.hi - b.lo)) * b.B : null;
+    });
+    modeView.prominent = findProminentModes(modes, (fs !== null && fs > 0) ? Math.min(fs, fMax) : fMax);
 
     const hasPlanModes = b => b.modes.some(m => ROOM_ACOUSTICS.planModeTypes.includes(m.type));
     if (modeView.selectedN === null || modeView.selectedN < range.nStart || modeView.selectedN > range.nEnd) {
@@ -2415,6 +2480,7 @@ function updateModeView() {
     document.getElementById('modeHeightVal').textContent = parseFloat(slider.value).toFixed(2) + 'm';
 
     fillModeSelect();
+    renderProminentList();
     if (activeGraphTab === 'mode') { renderModeChart(); drawModePlan(); }
 }
 
@@ -2471,17 +2537,29 @@ function renderModeChart() {
             c.ctx.restore();
         }
     };
+    const refLinePlugin = {   // Rev 0.4: M = 3 の基準線
+        id: 'overlapRef',
+        afterDatasetsDraw(c) {
+            const ys = c.scales.y, ca = c.chartArea, y = ys.getPixelForValue(MODE_OVERLAP_REF);
+            if (y < ca.top || y > ca.bottom) return;
+            c.ctx.save();
+            c.ctx.strokeStyle = '#e6edf3'; c.ctx.setLineDash([5, 4]); c.ctx.lineWidth = 1;
+            c.ctx.beginPath(); c.ctx.moveTo(ca.left, y); c.ctx.lineTo(ca.right, y); c.ctx.stroke();
+            c.ctx.setLineDash([]); c.ctx.fillStyle = '#e6edf3'; c.ctx.font = '10px sans-serif'; c.ctx.textAlign = 'left';
+            c.ctx.fillText('M = ' + MODE_OVERLAP_REF + '（これより上は重なって均一になりやすい）', ca.left + 4, y - 4);
+            c.ctx.restore();
+        }
+    };
     modeChart = new Chart(ctx, {
         type: 'bar',
         data: {
             labels: bands.map(b => b.label),
-            datasets: [
-                { label: '軸モード',   data: bands.map(b => b.axial),      backgroundColor: '#388bfd', stack: 'm' },
-                { label: '接線モード', data: bands.map(b => b.tangential), backgroundColor: '#39d353', stack: 'm' },
-                { label: '斜めモード', data: bands.map(b => b.oblique),    backgroundColor: '#6e7681', stack: 'm' }
+            datasets: [   // Rev 0.4: モード本数の積み上げ → 重なり度 M
+                { label: '重なり度 M（' + MODE_OVERLAP_REF + '未満: 個別のモードが目立ちやすい）', data: bands.map(b => b.M),
+                  backgroundColor: bands.map(b => (b.M !== null && b.M >= MODE_OVERLAP_REF) ? '#39d353' : '#d29922') }
             ]
         },
-        plugins: [selectPlugin, makeFsMarkerPlugin(fs, fsIdx, { mask: false, outOfRangeText: outText })],
+        plugins: [selectPlugin, refLinePlugin, makeFsMarkerPlugin(fs, fsIdx, { mask: false, outOfRangeText: outText })],
         options: {
             responsive: true, maintainAspectRatio: false, animation: false,
             onClick: (evt, els, c) => {
@@ -2492,10 +2570,10 @@ function renderModeChart() {
                 }
             },
             scales: {
-                x: { stacked: true, grid: { color: '#30363d' }, ticks: { color: '#8b949e', font: { size: 10 }, maxRotation: 60, minRotation: 45 },
+                x: { grid: { color: '#30363d' }, ticks: { color: '#8b949e', font: { size: 10 }, maxRotation: 60, minRotation: 45 },
                      title: { display: true, text: '1/3オクターブ帯域（中心周波数）', color: '#8b949e', font: { size: 11 } } },
-                y: { stacked: true, beginAtZero: true, grid: { color: '#30363d' }, ticks: { color: '#8b949e', font: { size: 10 }, precision: 0 },
-                     title: { display: true, text: 'モード数 [本]', color: '#8b949e', font: { size: 11, weight: 'bold' } } }
+                y: { beginAtZero: true, suggestedMax: MODE_OVERLAP_REF * 2, grid: { color: '#30363d' }, ticks: { color: '#8b949e', font: { size: 10 } },
+                     title: { display: true, text: 'モードの重なり度 M', color: '#8b949e', font: { size: 11, weight: 'bold' } } }
             },
             plugins: {
                 legend: { labels: { color: '#e6edf3', font: { size: 11 }, usePointStyle: true } },
@@ -2506,12 +2584,75 @@ function renderModeChart() {
                             const b = bands[items[0].dataIndex];
                             return `${b.label} 帯域（${b.lo.toFixed(1)}〜${b.hi.toFixed(1)}Hz）`;
                         },
-                        footer: items => '合計: ' + bands[items[0].dataIndex].modes.length + ' 本（クリックで平面図）'
+                        label: items => {
+                            const b = bands[items.dataIndex];
+                            return b.M === null ? '重なり度: 計算不可（RTなし）' : `重なり度 M = ${b.M.toFixed(2)}`;
+                        },
+                        footer: items => {
+                            const b = bands[items[0].dataIndex];
+                            return `モード ${b.modes.length} 本（軸${b.axial}・接線${b.tangential}・斜め${b.oblique}）` +
+                                   (b.T ? `\nT = ${b.T.toFixed(2)}s（設置前）、モード1本の帯域幅 ${b.B.toFixed(1)}Hz` : '') + '\nクリックで平面図';
+                        }
                     }
                 }
             }
         }
     });
+}
+
+// Rev 0.4: 2辺の比が単純な整数比（分子・分母 4 以下、誤差 0.5% 以内）か
+function simpleDimensionRatios(w, d, h) {
+    const dims = [['幅', w], ['奥行', d], ['高さ', h]], out = [];
+    for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) {
+        const a = dims[i][1], b = dims[j][1];
+        if (!(a > 0 && b > 0)) continue;
+        let hit = null;
+        for (let q = 1; q <= 4 && !hit; q++) for (let p = 1; p <= 4 && !hit; p++) {
+            if (gcd(p, q) !== 1) continue;
+            if (Math.abs(a / b - p / q) / (p / q) <= 0.005) hit = [p, q];
+        }
+        if (hit) out.push(`${dims[i][0]}:${dims[j][0]} = ${hit[0]}:${hit[1]}`);
+    }
+    return out;
+}
+function gcd(a, b) { return b ? gcd(b, a % b) : a; }
+
+// Rev 0.4: 目立ちやすいモードのリスト（行クリックで平面図に表示）
+function renderProminentList() {
+    const box = document.getElementById('modeList');
+    if (!box) return;
+    const list = modeView.prominent || [];
+    const fs = lastRoom.fs;
+    const lim = (fs !== null && fs > 0) ? Math.round(Math.min(fs, thirdOctaveBand(ROOM_ACOUSTICS.modeBandMaxN).hi)) + 'Hz' : '表示範囲';
+    let html = `<div class="mode-list-title">目立ちやすいモード（${lim} 未満）: ${list.length} 件</div>`;
+    const ratio = simpleDimensionRatios(lastRoom.w, lastRoom.d, lastRoom.h);
+    if (ratio.length) html += `<div class="tab-note" style="margin-top:0;">寸法の比が ${ratio.join('、')} と単純な整数比のため、同じ周波数に重なるモードができます。</div>`;
+    if (list.length === 0) {
+        html += '<div class="tab-note">該当するモードはありません（隣のモードと帯域幅以上離れた孤立モードがない）。</div>';
+    } else {
+        html += '<table class="mode-list"><thead><tr><th>周波数</th><th>音名</th><th>種別・方向</th><th>備考</th></tr></thead><tbody>';
+        list.forEach((p, i) => {
+            const types = p.modes.map(m => `(${m.nx},${m.ny},${m.nz}) ${modeTypeLabel(m)}`).join('<br>');
+            const notes = [];
+            notes.push(`孤立（隣まで ${isFinite(p.gap) ? p.gap.toFixed(1) + 'Hz' : '—'} ＞ 帯域幅 ${p.B.toFixed(1)}Hz）`);
+            if (p.coincident) notes.push(`${p.modes.length}本が同じ周波数に重なる`);
+            html += `<tr data-i="${i}"><td>${p.f.toFixed(1)}Hz</td><td>${noteName(p.f)}</td><td>${types}</td><td>${notes.join('<br>')}</td></tr>`;
+        });
+        html += '</tbody></table>';
+    }
+    box.innerHTML = html;
+    box.querySelectorAll('tr[data-i]').forEach(tr => tr.addEventListener('click', () => {
+        const p = list[parseInt(tr.dataset.i)];
+        const m = p.modes[0];
+        modeView.selectedN = thirdOctaveIndexOf(m.f);
+        fillModeSelect();
+        modeView.selectedKey = modeKey(m);
+        const sel = document.getElementById('modeSelect');
+        sel.value = [...sel.options].some(o => o.value === modeView.selectedKey) ? modeView.selectedKey : '';
+        box.querySelectorAll('tr.sel').forEach(r => r.classList.remove('sel'));
+        tr.classList.add('sel');
+        renderModeChart(); drawModePlan();
+    }));
 }
 
 function drawModePlan() {
