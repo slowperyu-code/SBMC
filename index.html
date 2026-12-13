@@ -1229,6 +1229,9 @@ window.addEventListener('DOMContentLoaded', init);
 // 処理フロー: Farina deconv → BPF×18 → SNR → Schroeder → RT計算
 // V8.0: 減衰カーブ表示用に EDC・ETC（時間軸を間引き）・切り捨て点・回帰区間を追加で返す
 // V8.0 Rev 0.2: オーバーオール（約89Hz〜5.6kHzに帯域制限、表示のみ・RTなし）を追加
+// V8.0 Rev 0.3: ノイズフロアを「環境ノイズ測定（5秒）」の録音から求める（V7〜Rev 0.2 は IR末尾25%で、
+//               デコンボリューション後にほぼゼロとなる区間を測っていたため SN比が過大・ノイズ補正が効かなかった）
+//               録音ノイズを同じ逆フィルタで循環畳み込みし、帯域別RMSを IR と同じスケールで得る
 //               プロファイルの skipBands を解析対象から除外
 //       RTの計算手順と結果は Rev 1.0 から変更なし。IRは再解析用に保持（1/12・1/24 oct 拡張の準備）
 // ========================================
@@ -1238,6 +1241,10 @@ const workerCode = `
 let _fs  = 48000;
 let _cfg = null;
 let _noiseFloor = null;
+let _noiseRec = null;    // Rev 0.3: 環境ノイズ録音（生波形）
+let _noiseIR  = null;    // Rev 0.3: 録音ノイズを逆フィルタに通したもの（IRと同じスケール）
+let _noiseSrc = null;    // Rev 0.3: 'calibration'（環境ノイズ録音） / 'ir-tail'（録音範囲内のIR末尾、録音なし時の代替）
+let _validLen = null;    // Rev 0.3: IRのうち実際の録音に対応する長さ（サンプル）
 let _latencyOffset = null;
 let _lastIR = null;   // V8.0: 直近のIR（減衰カーブの再解析用）
 
@@ -1248,6 +1255,7 @@ self.onmessage = function(e) {
     if (msg.type === 'CALIBRATION') {
         const noiseRec = new Float32Array(msg.noiseRecording);
         _noiseFloor = calculateNoiseFloorFromRecording(noiseRec);
+        _noiseRec = noiseRec;
         self.postMessage({ type: 'calibrationDone' });
         return;
     }
@@ -1400,7 +1408,41 @@ function applyBiquadCascade(signal, sections) {
     return buf;
 }
 
-function calcSNR(ir, bandIndex) {
+// Rev 0.3: Farina法の逆フィルタ（extractIRFarina と同一の式）
+function buildInverseSweep(sweep, fLow, fHigh, durationSec) {
+    const fs=_fs, guardPre=Math.round(0.15*fs), N_sweep=Math.round(durationSec*fs), k=Math.log(fHigh/fLow);
+    const inv=new Float64Array(N_sweep);
+    for (let n=0;n<N_sweep;n++) {
+        const srcIdx=guardPre+(N_sweep-1-n);
+        inv[n]=(srcIdx<sweep.length?sweep[srcIdx]:0)*Math.exp(-n*k/N_sweep);
+    }
+    return inv;
+}
+// Rev 0.3: 環境ノイズ録音を逆フィルタに通す。ノイズを周期的に並べて循環畳み込みし、全サンプルで完全に重なるようにする
+function deconvolveNoise(noiseRec, sweep, fLow, fHigh, durationSec) {
+    const inv=buildInverseSweep(sweep,fLow,fHigh,durationSec);
+    const N=nextPow2(inv.length*2);
+    const yRe=new Float64Array(N), yIm=new Float64Array(N), xRe=new Float64Array(N), xIm=new Float64Array(N);
+    for (let i=0;i<N;i++) yRe[i]=noiseRec[i%noiseRec.length];
+    for (let i=0;i<inv.length;i++) xRe[i]=inv[i];
+    fft(yRe,yIm); fft(xRe,xIm);
+    const hRe=new Float64Array(N), hIm=new Float64Array(N);
+    for (let i=0;i<N;i++) { hRe[i]=yRe[i]*xRe[i]-yIm[i]*xIm[i]; hIm[i]=yRe[i]*xIm[i]+yIm[i]*xRe[i]; }
+    ifft(hRe,hIm);
+    return hRe;
+}
+// Rev 0.3: 帯域ごとのノイズRMS（IRと同じスケール）。フィルタの立ち上がりを避けて前後10%を除く
+function noiseRMSForBand(sections) {
+    if (_noiseIR) {
+        const f=applyBiquadCascade(_noiseIR,sections);
+        const a=Math.floor(f.length*0.1), b=Math.floor(f.length*0.9);
+        let e=0; for (let i=a;i<b;i++) e+=f[i]*f[i];
+        return Math.sqrt(e/(b-a));
+    }
+    return null;
+}
+
+function calcSNR(ir, bandIndex, noiseOverride) {
     const N = ir.length;
     const peakSearchEnd = Math.min(N, Math.round(_fs * 0.1));
     let peakIdx=0, peakVal=0;
@@ -1413,12 +1455,14 @@ function calcSNR(ir, bandIndex) {
     for (let i=peakIdx;i<irEnd;i++) irE+=ir[i]*ir[i];
     const irRMS = Math.sqrt(irE/irCount);
     let noiseRMS;
-    if (_noiseFloor && bandIndex >= 0 && bandIndex < _noiseFloor.length) {
-        noiseRMS = _noiseFloor[bandIndex];
+    if (noiseOverride && noiseOverride > 0) {
+        noiseRMS = noiseOverride;   // Rev 0.3: 環境ノイズ録音から求めた値
     } else {
-        const nStart=Math.floor(N*0.75); let nE=0;
-        for (let i=nStart;i<N;i++) nE+=ir[i]*ir[i];
-        noiseRMS=Math.sqrt(nE/(N-nStart));
+        // Rev 0.3: 代替。実際の録音がある範囲（_validLen まで）の末尾25%。V7〜Rev 0.2 は IR全長の末尾25%だった
+        const vEnd=(_validLen&&_validLen>0&&_validLen<N)?_validLen:N;
+        const nStart=Math.floor(vEnd*0.75); let nE=0;
+        for (let i=nStart;i<vEnd;i++) nE+=ir[i]*ir[i];
+        noiseRMS=Math.sqrt(nE/Math.max(1,vEnd-nStart));
     }
     if (noiseRMS < 1e-20) return { snr: 60, peakIdx: 0, noiseRMS: 1e-10 };
     return { snr: 20.0*Math.log10(irRMS/noiseRMS), peakIdx, noiseRMS };
@@ -1500,7 +1544,7 @@ function analyzeBand(ir, band, prm) {
     const fs=_fs;
     const sections=designButterworthBPF(band,fs,prm.bpfOrder,prm.bpfMargin);
     const irFiltered=applyBiquadCascade(ir,sections);
-    const {snr,peakIdx,noiseRMS}=calcSNR(irFiltered,-1);
+    const {snr,peakIdx,noiseRMS}=calcSNR(irFiltered,-1,noiseRMSForBand(sections));
     if(snr<prm.minSnr) return {rtResult:null,decay:buildDecayItem(band,irFiltered,peakIdx,snr,noiseRMS,null,null,'SNR不足')};
     const schResult=schroederIntegral(irFiltered,snr,peakIdx,noiseRMS);
     if(!schResult) return {rtResult:null,decay:buildDecayItem(band,irFiltered,peakIdx,snr,noiseRMS,null,null,'EDC算出不可')};
@@ -1565,8 +1609,9 @@ function designButterworth4(type, fc, fs) {
 function analyzeOverall(ir, prm) {
     const fs=_fs;
     const fLo=Math.pow(10,2-0.05), fHi=Math.pow(10,3.7+0.05);
-    const irF=applyBiquadCascade(ir, designButterworth4('hp',fLo,fs).concat(designButterworth4('lp',fHi,fs)));
-    const {snr,peakIdx,noiseRMS}=calcSNR(irF,-1);
+    const ovSections=designButterworth4('hp',fLo,fs).concat(designButterworth4('lp',fHi,fs));
+    const irF=applyBiquadCascade(ir, ovSections);
+    const {snr,peakIdx,noiseRMS}=calcSNR(irF,-1,noiseRMSForBand(ovSections));
     const sch=schroederIntegral(irF,snr,peakIdx,noiseRMS);
     const item=buildDecayItem('overall',irF,peakIdx,snr,noiseRMS,sch,null,sch?null:'EDC算出不可');
     item.overall=true; item.fLo=Math.round(fLo); item.fHi=Math.round(fHi);
@@ -1606,6 +1651,10 @@ function analyzeAll(msg) {
         const trimmed=recF32.slice(sweepStart,endPos);
         const ir=extractIRFarina(trimmed,swpF32,fLow,fHigh,durationSec);
         _lastIR=ir;
+        // Rev 0.3: ノイズフロアの準備。IRは録音のスイープ後の部分（trimmed − スイープ長）までが実測に対応する
+        _validLen=Math.max(0,trimmed.length-swpF32.length+Math.round(0.05*fs));
+        _noiseIR=(_noiseRec&&_noiseRec.length>fs)?deconvolveNoise(_noiseRec,swpF32,fLow,fHigh,durationSec):null;
+        _noiseSrc=_noiseIR?'calibration':'ir-tail';
         const thirdResults=new Array(bands.length).fill(null);
         const methodResults=new Array(bands.length).fill(null);
         const r2Results=new Array(bands.length).fill(null);
@@ -1622,7 +1671,7 @@ function analyzeAll(msg) {
             methodResults[bi]=rtResult.method;
             r2Results[bi]=+rtResult.r2.toFixed(3);
         }
-        const decay={resolution:'1/3',items:decayItems,overall:analyzeOverall(ir,prm)};
+        const decay={resolution:'1/3',items:decayItems,overall:analyzeOverall(ir,prm),noiseSource:_noiseSrc};
         self.postMessage({type:'result',thirdResults,methodResults,r2Results,decay});
     } catch(err) {
         self.postMessage({type:'error',message:'analyzeAll失敗: '+err.message});
@@ -1637,7 +1686,7 @@ function reanalyzeDecay(resolution) {
         const bands=bandsForResolution(resolution,prm);
         if(!bands){self.postMessage({type:'decayError',message:'表示分解能 '+resolution+' は未対応です（V8.0は1/3 oct固定）'});return;}
         const items=bands.map((b,bi)=>prm.skipBands.includes(bi)?skippedDecayItem(b):analyzeBand(_lastIR,b,prm).decay);
-        self.postMessage({type:'decayResult',decay:{resolution,items,overall:analyzeOverall(_lastIR,prm)}});
+        self.postMessage({type:'decayResult',decay:{resolution,items,overall:analyzeOverall(_lastIR,prm),noiseSource:_noiseSrc}});
     } catch(err) {
         self.postMessage({type:'decayError',message:'reanalyzeDecay失敗: '+err.message});
     }
@@ -2567,7 +2616,7 @@ function renderDecayChart() {
     if (it.fit) datasets.push({ label: `回帰 ${it.method}（${it.fit.startDB}〜${it.fit.endDB}dB）`,   // 凡例は区間つき
         data: [{ x: it.fit.t0Ms, y: it.fit.y0 }, { x: it.fit.t1Ms, y: it.fit.y1 }],
         borderColor: '#f0883e', borderWidth: 2, borderDash: [6, 4], pointRadius: 3, fill: false });
-    if (it.noiseDb !== null) datasets.push({ label: 'ノイズフロア（ETC基準）', data: [{ x: 0, y: it.noiseDb }, { x: xMax, y: it.noiseDb }],
+    if (it.noiseDb !== null) datasets.push({ label: decayData.noiseSource === 'calibration' ? 'ノイズフロア（環境ノイズ測定）' : 'ノイズフロア（IR末尾）', data: [{ x: 0, y: it.noiseDb }, { x: xMax, y: it.noiseDb }],
         borderColor: 'rgba(255,123,114,0.7)', borderWidth: 1, borderDash: [3, 3], pointRadius: 0, fill: false });
     if (it.truncMs !== null) datasets.push({ label: '切り捨て点', data: [{ x: it.truncMs, y: 5 }, { x: it.truncMs, y: -100 }],
         borderColor: '#bc8cff', borderWidth: 1.5, borderDash: [2, 3], pointRadius: 0, fill: false });
@@ -2603,7 +2652,8 @@ function renderDecayChart() {
             }
         }
     });
-    const snrTxt = it.snr !== null ? ` / SNR ${it.snr}dB` : '';
+    const srcTxt = decayData.noiseSource === 'calibration' ? '（ノイズ: 環境ノイズ測定）' : (decayData.noiseSource === 'ir-tail' ? '（ノイズ: IR末尾で代替）' : '');
+    const snrTxt = it.snr !== null ? ` / SNR ${it.snr}dB${srcTxt}` : '';
     let info;
     if (it.overall)      info = `オーバーオール: 表示のみ（残響時間は帯域ごとに算出）${snrTxt}`;
     else if (it.skipped) info = `${it.band}Hz: ${it.reason}`;
